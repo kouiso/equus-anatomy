@@ -1,0 +1,55 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+
+const SKILL = '.agents/skills/review-pr/SKILL.md'
+
+// review-pr は「pending にせず、承認も待たず、そのまま投稿する」形に直した。
+// 別の節に旧モードの手順が残ると指示が食い違うので、投稿まわりの約束を機械で突き合わせる。
+describe('review-pr skill の投稿まわりに旧モードが残っていない', () => {
+  const body = readFileSync(SKILL, 'utf8')
+
+  it('旧モードの語（READ-ONLY・MODE 宣言・Submit の手番）が無い', () => {
+    expect(body).not.toMatch(/READ-ONLY でも/)
+    expect(body).not.toMatch(/^MODE:/m)
+    expect(body).not.toMatch(/Submit (は|を|する)/)
+  })
+
+  it('pending の取得・書換・削除を指示していない', () => {
+    expect(body).not.toContain('reviews(states:PENDING')
+    expect(body).not.toContain('reviews(states: PENDING')
+    expect(body).not.toMatch(/既存 draft 処理/)
+    expect(body).not.toMatch(/existing-draft/)
+  })
+
+  it('UI 未確認の規則が event を COMMENT 固定にしていない（MUST があれば REQUEST_CHANGES）', () => {
+    const unseen = body.slice(body.indexOf('**UI unseen = Approve しない。**'))
+    const rule = unseen.slice(0, unseen.indexOf('Detection:'))
+    expect(rule).toContain('REQUEST_CHANGES')
+    expect(rule).not.toMatch(/post via Phase 4a with\s+`event: COMMENT`/)
+  })
+
+  it('投稿する review は commit_id に Phase 1 の headRefOid を付ける（4a・4b とも）', () => {
+    const posts = body.split('\n').filter((line) => line.includes('POST /repos/<O>/<R>/pulls/<N>/reviews'))
+    const withCommit = posts.filter((line) => line.includes('commit_id'))
+    // 投稿の節の説明・4a の新規スレッド・4b の Approve の3か所
+    expect(withCommit.length).toBeGreaterThanOrEqual(2)
+    for (const line of posts.filter((entry) => entry.includes('event') && entry.includes('comments[]'))) {
+      expect(line, line).toContain('commit_id')
+    }
+  })
+
+  it('4b の Approve の前に head の再確認（Step 0）を求めている', () => {
+    const approve = body.slice(body.indexOf('#### Phase 4b'), body.indexOf('### Phase 4c'))
+    expect(approve).toContain('Step 0')
+    expect(approve).toContain('commit_id')
+  })
+
+  it('4a の投稿は review 全体の body を渡す', () => {
+    const line = body.split('\n').find((entry) => entry.startsWith('- New threads:'))
+    expect(line).toContain('`body`')
+  })
+
+  it('.claude 側の写しが正本と同じ', () => {
+    expect(readFileSync('.claude/skills/review-pr/SKILL.md', 'utf8')).toBe(body)
+  })
+})
