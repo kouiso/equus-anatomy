@@ -66,9 +66,16 @@ describe('writing-format-check', () => {
     expect(checkBody('pr', FULL_PR)).toEqual({ ok: true, reasons: [] });
   });
 
-  it('pr: Refs と No-Close も受理する', () => {
+  it('pr: Refs も受理する', () => {
     expect(checkBody('pr', FULL_PR.replace('Closes #244', 'Refs: #244')).ok).toBe(true);
-    expect(checkBody('pr', FULL_PR.replace('Closes #244', 'No-Close: 雛形だけ')).ok).toBe(true);
+  });
+
+  it('pr: 閉じない宣言は Closes があっても落とす', () => {
+    const noClose = checkBody('pr', FULL_PR.replace('Closes #244', 'No-Close: 雛形だけ'));
+    expect(noClose.ok).toBe(false);
+    expect(noClose.reasons.join()).toContain('閉じない宣言');
+    const keepOpen = checkBody('pr', FULL_PR.replace('Closes #244', 'Closes #244\nKEEP OPEN'));
+    expect(keepOpen.ok).toBe(false);
   });
 
   it('pr: 関連Issue が節だけあるが参照が無いと理由が出る', () => {
@@ -82,3 +89,4 @@ describe('writing-format-check', () => {
     expect(r.ok).toBe(true);
   });
 });
+
