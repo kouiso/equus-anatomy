@@ -70,6 +70,19 @@ describe('writing-format-check', () => {
     expect(checkBody('pr', FULL_PR.replace('Closes #244', 'Refs: #244')).ok).toBe(true);
   });
 
+  it('pr: Refs は箇条書き・別リポ付きも受理し、# 無しは落とす', () => {
+    expect(checkBody('pr', FULL_PR.replace('Closes #244', '- Refs #244')).ok).toBe(true);
+    expect(checkBody('pr', FULL_PR.replace('Closes #244', 'Refs owner/repo#244')).ok).toBe(true);
+    expect(checkBody('pr', FULL_PR.replace('Closes #244', 'Refs 244')).ok).toBe(false);
+  });
+
+  it('pr: 箇条書き・強調・引用・括弧の中の閉じない宣言も落とす', () => {
+    for (const bad of ['- No-Close: x', '**No-Close:** x', '> KEEP OPEN', 'Closes #244 (KEEP OPEN)']) {
+      const body = FULL_PR.replace('Closes #244', `Closes #244\n${bad}`);
+      expect(checkBody('pr', body).ok, bad).toBe(false);
+    }
+  });
+
   it('pr: 閉じない宣言は Closes があっても落とす', () => {
     const noClose = checkBody('pr', FULL_PR.replace('Closes #244', 'No-Close: 雛形だけ'));
     expect(noClose.ok).toBe(false);
