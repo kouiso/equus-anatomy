@@ -63,6 +63,12 @@ export default tseslint.config(
     rules: { 'no-console': 'off' },
   },
   {
+    // GitHub Actions から直接 node で走る道具。package.json に type module を足さない限り CommonJS が正しいので、
+    // TypeScript 向けの require 禁止はここでは効かせない。
+    files: ['.github/script/**/*.js'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
     // Maestro の runScript で走る。http・json・output は Maestro が渡し、大文字は maestro test -e と runScript の env
     files: ['.maestro/**/*.js'],
     languageOptions: {
