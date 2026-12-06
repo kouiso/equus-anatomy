@@ -22,8 +22,12 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
   })
 
   it('UI 未確認の規則が event を COMMENT 固定にしていない（MUST があれば REQUEST_CHANGES）', () => {
-    const unseen = body.slice(body.indexOf('**UI unseen = Approve しない。**'))
-    const rule = unseen.slice(0, unseen.indexOf('Detection:'))
+    const unseenIndex = body.indexOf('**UI unseen = Approve しない。**')
+    expect(unseenIndex, 'UI unseen の見出しがある').toBeGreaterThanOrEqual(0)
+    const unseen = body.slice(unseenIndex)
+    const detectionIndex = unseen.indexOf('Detection:')
+    expect(detectionIndex, 'UI unseen の Detection 行がある').toBeGreaterThanOrEqual(0)
+    const rule = unseen.slice(0, detectionIndex)
     expect(rule).toContain('REQUEST_CHANGES')
     expect(rule).not.toMatch(/post via Phase 4a with\s+`event: COMMENT`/)
   })
@@ -51,7 +55,11 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
   })
 
   it('4b の Approve の前に head の再確認（Step 0）を求めている', () => {
-    const approve = body.slice(body.indexOf('#### Phase 4b'), body.indexOf('### Phase 4c'))
+    const start = body.indexOf('#### Phase 4b')
+    const end = body.indexOf('### Phase 4c')
+    expect(start, 'Phase 4b の見出しがある').toBeGreaterThanOrEqual(0)
+    expect(end, 'Phase 4c の見出しがある').toBeGreaterThanOrEqual(0)
+    const approve = body.slice(start, end)
     expect(approve).toContain('Step 0')
     expect(approve).toContain('commit_id')
   })
@@ -71,7 +79,12 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(body).toContain('UI 未確認は Approve を止めるだけで、event の優先順位を変えない')
   })
 
-  it('.claude 側の写しが正本と同じ', () => {
-    expect(readFileSync('.claude/skills/review-pr/SKILL.md', 'utf8')).toBe(body)
+  it('.claude 側の写しは SKILL.md と assets も正本と同じ', () => {
+    const files = ['SKILL.md', 'assets/coverage-denominator.sh', 'assets/spec-fetch-coverage.sh']
+    for (const file of files) {
+      expect(readFileSync(`.claude/skills/review-pr/${file}`, 'utf8'), file).toBe(
+        readFileSync(`.agents/skills/review-pr/${file}`, 'utf8'),
+      )
+    }
   })
 })
