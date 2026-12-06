@@ -84,7 +84,7 @@ User provides a PR number or URL and requests a review. The review is posted as-
 
 **Reviewee burden is the top priority metric.** Every comment posted to GitHub must be accurate, complete, and actionable on first delivery. Post-hoc corrections (update/delete after posting) mean the process failed.
 
-- Comments are "shipped products" — no drafts, no fixes after posting.
+- Comments are "shipped products" — findings must be complete before posting, with no fixes after posting.
 - **One PR gets one round of findings.** A finding surfaced in round 2 that was already findable in
   round 1 is a miss, not a bonus. Each extra round costs the reviewee a full fix-push-rereview
   cycle, so the count of rounds is the metric, not the count of findings. Enforcement is the
@@ -628,7 +628,7 @@ it saw as `❌ 未取得`. Exit 0 = `ALL_FETCHED`, exit 3 = `GAPS_PRESENT` → P
 Writing the table by hand is banned: hand-fetching 13 linked issues is ~26 round trips, so under
 time pressure the fetch gets trimmed and the table gets written from memory of what was probably
 there. The script makes full fetch one call (~15s), so the cheap path and the correct path are the
-same path. **`GAPS_PRESENT` → do NOT post drafts; close the gaps in Phase 1.5 first.**
+same path. **`GAPS_PRESENT` → do NOT post partial findings; close the gaps in Phase 1.5 first.**
 
 Detection: any review finding was stated before this script's output appeared = VIOLATION.
 Detection: a coverage table appears in the output but no invocation of the script precedes it = VIOLATION.
@@ -998,7 +998,7 @@ Get the earlier head from the review's `commit_id`, then `git diff <old-head>..<
 
 If any finding is `round-1-miss`, do not post the finding set yet. The presence of one miss means the
 first sweep was incomplete, so re-run Phase 2 across **every** changed file × dimension at the current
-head before posting, and post the whole set together. Adding the newly-found item to the drafts and
+head before posting, and post the whole set together. Adding the newly-found item to a partial finding set and
 posting immediately just repeats the drip that made round 2 necessary.
 
 State the split in the Phase 3d hand-off: `round: N / new-code M件 / round-1-miss K件`. When K ≥ 1,
@@ -1690,4 +1690,4 @@ PRの差分に含まれるコメントを全てチェックし、以下に該当
 3. **不要なコードの追加** - 使われていないimport、変数、console.log
 
 ## Inline posting is mandatory (kouiso personal, every repo)
-Every reviewer round has a poster step: findings are posted to the PR's Files changed as inline comments (`POST /pulls/{n}/reviews`, `comments[]` with path/line, `event=COMMENT`, one call per round; findings on lines outside the diff go in the review body, not comments[] (one out-of-range entry makes the whole call fail with 422)), as a human reviewer would. A reviewer that only returns findings (JSON) to an orchestrator is not a review unless the caller posts them inline. Fixes are answered in the inline threads, never silently. This applies to every PR review, hand-written Workflows included, not only when this skill or a repo code-review skill runs. A script or prompt must contain `POST /pulls/{n}/reviews` with `comments`, or the literal line `inline-post: caller`. Check it yourself before launch (the hook was removed 2026-11-17). Origin: 2026-10-28 kouiso, a Workflow posted only a final LGTM.
+Every reviewer round has a poster step: findings are posted to the PR's Files changed as inline comments (`POST /pulls/{n}/reviews`, `comments[]` with path/line, one call per round; findings on lines outside the diff go in the review body, not comments[] (one out-of-range entry makes the whole call fail with 422)), as a human reviewer would. A reviewer that only returns findings (JSON) to an orchestrator is not a review unless the caller posts them inline. Fixes are answered in the inline threads, never silently. This applies to every PR review, hand-written Workflows included, not only when this skill or a repo code-review skill runs. A script or prompt must contain `POST /pulls/{n}/reviews` with `comments`, or the literal line `inline-post: caller`. Check it yourself before launch (the hook was removed 2026-11-17). Origin: 2026-10-28 kouiso, a Workflow posted only a final LGTM.

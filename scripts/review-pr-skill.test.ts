@@ -28,14 +28,26 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(rule).not.toMatch(/post via Phase 4a with\s+`event: COMMENT`/)
   })
 
-  it('投稿する review は commit_id にレビュー対象 head を付ける（4a・4b とも）', () => {
+  it('投稿する review は commit_id にレビュー対象 headを付ける（投稿 API の3行すべて）', () => {
     const posts = body.split('\n').filter((line) => line.includes('POST /repos/<O>/<R>/pulls/<N>/reviews'))
-    const withCommit = posts.filter((line) => line.includes('commit_id'))
-    // 投稿の節の説明・4a の新規スレッド・4b の Approve の3か所
-    expect(withCommit.length).toBeGreaterThanOrEqual(2)
-    for (const line of posts.filter((entry) => entry.includes('event') && entry.includes('comments[]'))) {
+    // 投稿の節の説明・4a の新規スレッド・4b の Approve の3行だけを対象にする。
+    // 件数の下限だけにすると、1行から commit_id が消えても通る。
+    expect(posts.length).toBe(3)
+    for (const line of posts) {
       expect(line, line).toContain('commit_id')
     }
+  })
+
+  it('inline posting の節でも event を COMMENT 固定にしていない', () => {
+    const inline = body.slice(body.indexOf('## Inline posting is mandatory'))
+    expect(inline).not.toContain('event=COMMENT')
+    expect(inline).not.toContain('`event: COMMENT`')
+  })
+
+  it('pending 廃止後の「下書き」前提の語が残っていない', () => {
+    expect(body).not.toContain('no drafts')
+    expect(body).not.toContain('post drafts')
+    expect(body).not.toContain('to the drafts')
   })
 
   it('4b の Approve の前に head の再確認（Step 0）を求めている', () => {
