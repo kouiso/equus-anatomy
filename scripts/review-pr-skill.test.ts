@@ -28,7 +28,7 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(rule).not.toMatch(/post via Phase 4a with\s+`event: COMMENT`/)
   })
 
-  it('投稿する review は commit_id に Phase 1 の headRefOid を付ける（4a・4b とも）', () => {
+  it('投稿する review は commit_id にレビュー対象 head を付ける（4a・4b とも）', () => {
     const posts = body.split('\n').filter((line) => line.includes('POST /repos/<O>/<R>/pulls/<N>/reviews'))
     const withCommit = posts.filter((line) => line.includes('commit_id'))
     // 投稿の節の説明・4a の新規スレッド・4b の Approve の3か所
@@ -47,6 +47,16 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
   it('4a の投稿は review 全体の body を渡す', () => {
     const line = body.split('\n').find((entry) => entry.startsWith('- New threads:'))
     expect(line).toContain('`body`')
+  })
+
+  it('head が動いた時は新しい head・新しい Phase 3e で判定し直す', () => {
+    expect(body).toContain('replace the reviewed head SHA with the new head')
+    expect(body).toContain('The new Phase 3e result decides whether the flow goes to 4a or 4b')
+    expect(body).toContain('Step 0 で確かめたレビュー対象 head')
+  })
+
+  it('UI 未確認でも MUST/SHOULD の event 優先順位を落とさない', () => {
+    expect(body).toContain('UI 未確認は Approve を止めるだけで、event の優先順位を変えない')
   })
 
   it('.claude 側の写しが正本と同じ', () => {
