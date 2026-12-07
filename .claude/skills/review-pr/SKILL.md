@@ -1112,6 +1112,8 @@ Compare each finding against all existing review comments fetched in Phase 1. Fo
 | Kouiso's own past comment | Hand off to Phase 3c (past-comment handling) — do NOT drop here |
 | Weak symbol match | Keep finding, annotate `重複候補あり: <reviewer> #thread` in summary; the AI decides in Phase 4 |
 
+**重複除外は投稿の一覧だけに効く。** 3e の件数と承認の判定は、除外する前の元の指摘（今の head で確認した未修正の MUST・SHOULD）で数える。他人のコメントやボットのスレッドと重なって投稿から外した MUST・SHOULD も、数から消さない。
+
 **Multi-file finding**: if one finding logically applies to multiple files, prefer keeping it as a single conceptual finding but post N threads (one per file, one line range each, cross-referencing the others by URL). Do NOT post a thread on file A that mentions file B's lines — GitHub line resolution requires the comment be on the actual line.
 
 #### Phase 3c — Past-comment handling
@@ -1161,7 +1163,7 @@ Cross-review @<headRefOid-short> (<codex|claude-subagent>): R<n> / agree X / ref
 
 #### Phase 3e — Gate ② (posting / Approve decision)
 
-Mechanical branch on counts (no AI judgment):
+Mechanical branch on counts (no AI judgment). 件数は 3b.5 の重複除外の前の指摘で数える（除外は投稿の一覧だけに効く）:
 
 | Condition | Branch |
 | --- | --- |
@@ -1197,6 +1199,8 @@ Execution order within Phase 4a:
 2. **Then**: per-comment build → post, in catalog order: MUST → SHOULD → SUGGEST → Q → IMO → NITS, plus reply-reserved entries to bot threads.
 
 For each finding, build the comment first (4a-build), then post (4a-post).
+
+新規コメントが 0 件（残りが全部ボットのスレッドへの返信、または重複除外）でも、MUST か SHOULD が1件でもあれば、4a-post の Step 2 で review を投稿する。
 
 ##### 4a-build: Construct the posted-ready comment
 
@@ -1241,7 +1245,7 @@ Detection: 90% 以上の finding に保険文が付いとる = VIOLATION（信�
 A comment is posted only when it anchors to a concrete line range in this PR's diff.
 Anything that cannot be anchored — release ordering, which PR should ship first, spec
 arbitration, a point that spans several files with no single owning line — **does not get
-posted at all.** It goes in the review text (Step build-v) and the chat summary.
+posted at all.** It goes in the chat summary only, as 「調整事項」 written outside the Step build-v code block (the code block is the text sent to GitHub).
 
 Reason: an unanchored comment lands as a PR-level wall of text the author cannot act on in
 place. It reads as a blocker without a location, and the thread cannot be resolved by an edit.
@@ -1440,11 +1444,12 @@ Detection: a report/summary mentions a PR by number without its title on first m
 
 ###### Step build-v: Review text (before 4a-post)
 
-返すのはコードブロック1つのレビュー本文だけ。ファイルや別ページは作らん。1つのレビューを複数の返事に割らん。
+返すのはコードブロック1つのレビュー本文と、その外の「調整事項」だけ。ファイルや別ページは作らん。1つのレビューを複数の返事に割らん。
+コードブロックに入れるのは GitHub に送る本文だけ。投稿しない項目（リリース順・どの PR を先に出すか・仕様判断の相談・行に結べない指摘・マージ可否）は、コードブロックの外に「調整事項」として書き、GitHub には送らない。
 
-1. 結論1行（Approve するか、コメントを投稿するか）。続けて `owner/repo#N` + PR タイトル + 照合した head SHA。複数 PR の時は PBI ごとに並べ、推奨するマージ順を1行で書く。
+1. 結論1行（Approve するか、コメントを投稿するか）。続けて `owner/repo#N` + PR タイトル + 照合した head SHA。複数 PR の時は PBI ごとに並べる。推奨するマージ順は調整事項に書く。
 2. 指摘ごとに、丸番号 + 題、`どうなる`、`どうする`、確信度（コードを読んで言える NN% / 実機込み NN%）、`投稿する文面`。専門語は初めて出た所に括弧で訳す。丸番号は改版でも詰め直さない。
-3. PR ごとのマージ可否: `はい` / `いいえ`（何が残るか）/ `はい（ただし<PR>のマージが先）`。赤い `reviewDecision`・失敗チェック・古い Approve だけを理由に `いいえ` と書かない（Phase 4c の3手で確かめる）。
+3. PR ごとのマージ可否（調整事項に書く。コードブロックには入れない）: `はい` / `いいえ`（何が残るか）/ `はい（ただし<PR>のマージが先）`。赤い `reviewDecision`・失敗チェック・古い Approve だけを理由に `いいえ` と書かない（Phase 4c の3手で確かめる）。
 
 **投稿規則の確認（各コメント）.** 投稿する各コメントに4つの規則を当てる: (1) inline-only — a finding with no diff-line anchor is not posted,
 (2) a single-location fix of ≤10 lines carries a `suggestion` block and the `修正案つき` tag
@@ -1464,16 +1469,17 @@ gh pr view <PR_NUMBER> --repo <OWNER/REPO> --json headRefOid
 ```
 
 Compare against the reviewed head SHA（初回は Phase 1 で取った `headRefOid`。この手順は 4a と 4b のどちらの POST の直前にも必ず行う）. If different: the PR head moved while we were
-building comments, so re-fetch the diff, re-run Phase 3 + Phase 3e + 4a-build against it, replace the reviewed head SHA with the new head, and report in one
-line — `head が <old>→<new> に動いたので作り直した`. The new Phase 3e result decides whether the flow goes to 4a or 4b; do not reuse the old gate result. Stop and report only when the new diff no longer
+building comments, so re-fetch the diff and re-run Phase 2 (including the 2d cross-review) + Phase 3 + Phase 3e + 4a-build against the new head SHA, replace the reviewed head SHA with the new head, and report in one
+line — `head が <old>→<new> に動いたので作り直した`. The new Phase 3e result decides whether the flow goes to 4a or 4b; do not reuse the old gate result, and do not post for the new SHA until the Phase 2 and Phase 3 results made for that SHA are complete. Stop and report only when the new diff no longer
 contains the file the finding points at.
 
 If SHA matches → proceed.
 
-**Step 1 — Return the review text.** Step build-v のコードブロックを返事に書く。投稿する文面と同じ物を書く。
+**Step 1 — Return the review text.** Step build-v のコードブロックを返事に書く。投稿する文面と同じ物を書く。調整事項はコードブロックの外に書き、GitHub には送らない。
 
 **Step 2 — Post.**
-- New threads: one `POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `body`（Step 1 のコードブロックの中身そのまま）, `event`, `comments[]` (path / line / body). `event` は MUST か SHOULD があれば `REQUEST_CHANGES`、無ければ `COMMENT`。自分の PR など `REQUEST_CHANGES` が使えない時は `COMMENT`。`event` を必ず付けて、pending にしない。
+- Common payload（4a と 4b の両方でこの形を使う）: `comments[]` には新規コメントだけを入れる。各要素は `path`・`line`・`side: RIGHT`・`body`。suggestion や指摘が複数行にわたる時は `start_line`・`start_side: RIGHT` も付け、`line`・`side` は範囲の終了行にする（`line` だけだと終了行の1行だけが対象になる）。1行だけなら `start_line` は付けない。既存のボットのスレッドへの返信は `comments[]` に入れず、下の返信 API で別に送る。
+- New threads: one `POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `body`（Step 1 のコードブロックの中身そのまま）, `event`, `comments[]` (Common payload). `event` は MUST か SHOULD があれば `REQUEST_CHANGES`、無ければ `COMMENT`。自分の PR など `REQUEST_CHANGES` が使えない時は `COMMENT`。`event` を必ず付けて、pending にしない。新規コメントが0件でも（残りが全部返信か重複除外でも）、MUST か SHOULD があれば `comments[]` を空にして `body` と `event` 付きで投稿する。返信用の API は判定を作らないので、返信だけで終えない。
 - Reply to an existing bot thread (from Phase 3b.5): REST `POST /repos/<O>/<R>/pulls/<N>/comments/<COMMENT_ID>/replies` with `@<author>` mention.
 
 **Step 3 — Report.** `投稿済み: [<TAG>] <1 行 title> — <thread URL>` を1件ずつ。最後に件数と `投稿済み一覧:` の番号付き本文。
@@ -1496,7 +1502,7 @@ If SHA matches → proceed.
    verified, no follow-up request, no emoji line, no blank-line-separated sentence.
    Anything the reviewee must act on belongs in an inline comment or a separate issue,
    never in an Approve body.
-3. **Post**: 先に 4a の Step 0（head の再確認）を行う。head が動いていたら、Step 0 のとおり Phase 3・Phase 3e・4a-build を新しい diff でやり直す。新しい Phase 3e が Approve ならこの手順へ戻り、Approve 以外ならその枝へ進む。`POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `event: APPROVE` and `body: <approve_body>`. SUGGEST 以下の指摘が残っていれば、同じ呼び出しの `comments[]` に載せる。自分の PR など `APPROVE` が使えない時は `COMMENT`。
+3. **Post**: 先に 4a の Step 0（head の再確認）を行う。head が動いていたら、Step 0 のとおり Phase 2（2d の相互確認を含む）・Phase 3・Phase 3e・4a-build を新しい head の diff でやり直す。新しい Phase 3e が Approve ならこの手順へ戻り、Approve 以外ならその枝へ進む。`POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `event: APPROVE` and `body: <approve_body>`. SUGGEST 以下の指摘のうち新規コメントにするものは、同じ呼び出しの `comments[]` に載せる（形式は 4a-post の Common payload）。ボットの未解決スレッドと重なるものは `comments[]` に入れず、4a-post の返信 API で別に送る。自分の PR など `APPROVE` が使えない時は `COMMENT`。
 4. **Confirm**: report the PR URL and re-display the body verbatim.
 
 **Prohibited in 4b**:
@@ -1568,11 +1574,11 @@ CHANGES_REQUESTED のままマージ済みで、何も止めてへんかった�
 After all comments / Approve body are posted:
 
 1. **Head SHA drift check**: re-fetch `headRefOid` and compare to the reviewed head SHA used in `commit_id`. If different, the
-   PR head moved AFTER posting: re-fetch the diff, rebuild the affected comments, delete the posted
+   PR head moved AFTER posting: re-fetch the diff, re-run Phase 2 (including the 2d cross-review) and Phase 3 against the new head, rebuild the affected comments, delete the posted
    ones that no longer land on an existing line and re-post them, and report in one line
    `head が <old>→<new> に動いたので <N> 件を貼り直した`. Stop and report only when the new diff no
    longer contains the file at all.
-   Approve は `commit_id` で指定した head への承認として残る。動いた後の head は読んでいないので、新しい diff を Phase 3 から読み直し、その結果を新しい review として投稿する（古い Approve を取り消す操作は、この skill ではしない）。
+   Approve は `commit_id` で指定した head への承認として残る。動いた後の head は読んでいないので、新しい head の diff を Phase 2（2d の相互確認を含む）から読み直し、その結果を新しい review として投稿する（古い Approve を取り消す操作は、この skill ではしない）。
 2. **Posted-count check**: 投稿後の review を取り直し、投稿した件数と作った件数が合うか確かめる。
 
 Fix any issues immediately (update or delete+recreate).
@@ -1690,4 +1696,4 @@ PRの差分に含まれるコメントを全てチェックし、以下に該当
 3. **不要なコードの追加** - 使われていないimport、変数、console.log
 
 ## Inline posting is mandatory (kouiso personal, every repo)
-Every reviewer round has a poster step: findings are posted to the PR's Files changed as inline comments (`POST /pulls/{n}/reviews`, `comments[]` with path/line, one call per round; findings on lines outside the diff go in the review body, not comments[] (one out-of-range entry makes the whole call fail with 422)), as a human reviewer would. A reviewer that only returns findings (JSON) to an orchestrator is not a review unless the caller posts them inline. Fixes are answered in the inline threads, never silently. This applies to every PR review, hand-written Workflows included, not only when this skill or a repo code-review skill runs. A script or prompt must contain `POST /pulls/{n}/reviews` with `comments`, or the literal line `inline-post: caller`. Check it yourself before launch (the hook was removed 2026-11-17). Origin: 2026-10-28 kouiso, a Workflow posted only a final LGTM.
+Every reviewer round has a poster step: findings are posted to the PR's Files changed as inline comments (`POST /pulls/{n}/reviews`, `comments[]` with path/line, one call per round; findings on lines outside the diff are not posted to GitHub; they go in the chat 「調整事項」 only, never in comments[] (one out-of-range entry makes the whole call fail with 422)), as a human reviewer would. A reviewer that only returns findings (JSON) to an orchestrator is not a review unless the caller posts them inline. Fixes are answered in the inline threads, never silently. This applies to every PR review, hand-written Workflows included, not only when this skill or a repo code-review skill runs. A script or prompt must contain `POST /pulls/{n}/reviews` with `comments`, or the literal line `inline-post: caller`. Check it yourself before launch (the hook was removed 2026-11-17). Origin: 2026-10-28 kouiso, a Workflow posted only a final LGTM.

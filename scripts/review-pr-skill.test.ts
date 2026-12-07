@@ -79,6 +79,47 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(body).toContain('UI 未確認は Approve を止めるだけで、event の優先順位を変えない')
   })
 
+  it('head が動いた時は Phase 2 と相互確認からやり直す（投稿前・4b・投稿後）', () => {
+    const step0 = body.slice(body.indexOf('**Step 0 — Pre-post SHA drift check'), body.indexOf('**Step 1 — Return the review text.**'))
+    expect(step0).toContain('re-run Phase 2 (including the 2d cross-review)')
+    const approve = body.slice(body.indexOf('#### Phase 4b'), body.indexOf('### Phase 4c'))
+    expect(approve).toContain('Phase 2（2d の相互確認を含む）')
+    const post = body.slice(body.indexOf('### Phase 5'), body.indexOf('## API Reference'))
+    expect(post).toContain('re-run Phase 2 (including the 2d cross-review)')
+    expect(post).toContain('Phase 2（2d の相互確認を含む）から読み直し')
+  })
+
+  it('重複除外は投稿の一覧だけに効き、判定の件数は除外前で数える', () => {
+    expect(body).toContain('**重複除外は投稿の一覧だけに効く。**')
+    expect(body).toContain('件数は 3b.5 の重複除外の前の指摘で数える')
+  })
+
+  it('投稿しない項目は GitHub に送る本文と分けて、調整事項に書く', () => {
+    const start = body.indexOf('###### Step build-v')
+    const end = body.indexOf('##### 4a-post')
+    const section = body.slice(start, end)
+    expect(section).toContain('「調整事項」')
+    expect(section).toContain('GitHub には送らない')
+    expect(body).not.toContain('findings on lines outside the diff go in the review body')
+  })
+
+  it('複数行のコメントは start_line と start_side を付け、4b も同じ形を使う', () => {
+    const post = body.slice(body.indexOf('##### 4a-post'), body.indexOf('#### Phase 4b'))
+    expect(post).toContain('Common payload')
+    expect(post).toContain('`start_line`・`start_side: RIGHT`')
+    const approve = body.slice(body.indexOf('#### Phase 4b'), body.indexOf('### Phase 4c'))
+    expect(approve).toContain('Common payload')
+  })
+
+  it('新規コメントが0件でも MUST か SHOULD があれば review を投稿し、返信は comments[] に入れない', () => {
+    const post = body.slice(body.indexOf('##### 4a-post'), body.indexOf('#### Phase 4b'))
+    expect(post).toContain('新規コメントが0件でも')
+    expect(post).toContain('返信用の API は判定を作らない')
+    expect(post).toContain('`comments[]` には新規コメントだけを入れる')
+    const approve = body.slice(body.indexOf('#### Phase 4b'), body.indexOf('### Phase 4c'))
+    expect(approve).toContain('`comments[]` に入れず')
+  })
+
   it('.claude 側の写しは SKILL.md と assets も正本と同じ', () => {
     const files = ['SKILL.md', 'assets/coverage-denominator.sh', 'assets/spec-fetch-coverage.sh']
     for (const file of files) {
