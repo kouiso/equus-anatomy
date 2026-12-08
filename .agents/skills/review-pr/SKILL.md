@@ -1112,7 +1112,7 @@ Compare each finding against all existing review comments fetched in Phase 1. Fo
 | Kouiso's own past comment | Hand off to Phase 3c (past-comment handling) — do NOT drop here |
 | Weak symbol match | Keep finding, annotate `重複候補あり: <reviewer> #thread` in summary; the AI decides in Phase 4 |
 
-**重複除外は投稿の一覧だけに効く。** 3e の件数と承認の判定は、除外する前の元の指摘（今の head で確認した未修正の MUST・SHOULD）で数える。他人のコメントやボットのスレッドと重なって投稿から外した MUST・SHOULD も、数から消さない。
+**重複除外は投稿の一覧だけに効く。** 3e の件数と承認の判定は、3a・3b・3b.5 での再分類を反映した後の重要度で数える。作者の説明を読んで `[Q]` に変えた指摘は MUST・SHOULD の件数に入れない。一方、人やボットがすでに指摘しているという理由だけで新規投稿を省いた、今の head で確認した未修正の MUST・SHOULD は、数から消さない。
 
 **Multi-file finding**: if one finding logically applies to multiple files, prefer keeping it as a single conceptual finding but post N threads (one per file, one line range each, cross-referencing the others by URL). Do NOT post a thread on file A that mentions file B's lines — GitHub line resolution requires the comment be on the actual line.
 
@@ -1163,7 +1163,7 @@ Cross-review @<headRefOid-short> (<codex|claude-subagent>): R<n> / agree X / ref
 
 #### Phase 3e — Gate ② (posting / Approve decision)
 
-Mechanical branch on counts (no AI judgment). 件数は 3b.5 の重複除外の前の指摘で数える（除外は投稿の一覧だけに効く）:
+Mechanical branch on counts (no AI judgment). 件数は再分類を反映した後の重要度で数える（`[Q]` へ変えた指摘は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD は残す）:
 
 | Condition | Branch |
 | --- | --- |
@@ -1242,22 +1242,27 @@ Detection: 90% 以上の finding に保険文が付いとる = VIOLATION（信�
 
 ###### Step build-h: Inline-anchorable or not posted
 
-A comment is posted only when it anchors to a concrete line range in this PR's diff.
+A comment is posted inline only when it anchors to a concrete line range in this PR's diff.
 Anything that cannot be anchored — release ordering, which PR should ship first, spec
 arbitration, a point that spans several files with no single owning line — **does not get
-posted at all.** It goes in the chat summary only, as 「調整事項」 written outside the Step build-v code block (the code block is the text sent to GitHub).
+an inline comment.** If it still blocks this PR as MUST or SHOULD and the author can act on
+it here, the GitHub review body must say what breaks and what to do in a short 「行に結べない止める指摘」 section (one item, at most two lines each). Otherwise it does not count as MUST/SHOULD and goes in the chat summary only, as 「調整事項」 written outside the Step build-v code block (the code block is the text sent to GitHub).
 
-Reason: an unanchored comment lands as a PR-level wall of text the author cannot act on in
-place. It reads as a blocker without a location, and the thread cannot be resolved by an edit.
+Reason: an unanchored inline comment lands as a PR-level wall of text the author cannot act
+on in place, and the thread cannot be resolved by an edit. A blocking finding still needs a
+reason the author can read; release ordering and kouiso's spec arbitration are not defects
+in this diff, so they must not manufacture `REQUEST_CHANGES`.
 
 Before writing prose, answer for each finding: which file, which start line, which end line.
-No answer → drop it from the post set. Do not convert it into a review-body paragraph as a
-workaround. Do not attach it to the nearest loosely-related line.
+No answer → decide whether it is a blocking finding that belongs in the short review-body
+section, or coordination that stays out of the gate. Do not attach it to the nearest
+loosely-related line.
 
 Exception: a single PR-level comment is allowed when kouiso explicitly asks for one this round.
 
-Detection: a posted comment has no `path` + `startLine`/`line` = VIOLATION.
-Detection: a finding about release order, ship sequence, or spec choice appears in posted text
+Detection: a posted inline comment has no `path` + `startLine`/`line` = VIOLATION.
+Detection: an unanchored finding counted as MUST/SHOULD is absent from the GitHub review body = VIOLATION.
+Detection: a finding about release order, ship sequence, or kouiso's spec choice appears in posted text
   (inline or review body) without kouiso asking for it this round = VIOLATION.
 Detection: a body contains `相談させてください` / `別PRで先に入れるか` / `〜は出せない前提` = VIOLATION
   (these are unanchored coordination, not review of this diff).
@@ -1445,7 +1450,7 @@ Detection: a report/summary mentions a PR by number without its title on first m
 ###### Step build-v: Review text (before 4a-post)
 
 返すのはコードブロック1つのレビュー本文と、その外の「調整事項」だけ。ファイルや別ページは作らん。1つのレビューを複数の返事に割らん。
-コードブロックに入れるのは GitHub に送る本文だけ。投稿しない項目（リリース順・どの PR を先に出すか・仕様判断の相談・行に結べない指摘・マージ可否）は、コードブロックの外に「調整事項」として書き、GitHub には送らない。
+コードブロックに入れるのは GitHub に送る本文だけ。行に結べないが MUST/SHOULD としてこの PR を止める指摘は、作者に理由が見えるよう、この本文の短い「行に結べない止める指摘」に入れる。それ以外の投稿しない項目（リリース順・どの PR を先に出すか・kouiso の仕様判断の相談・マージ可否）は、コードブロックの外に「調整事項」として書き、GitHub には送らない。
 
 1. 結論1行（Approve するか、コメントを投稿するか）。続けて `owner/repo#N` + PR タイトル + 照合した head SHA。複数 PR の時は PBI ごとに並べる。推奨するマージ順は調整事項に書く。
 2. 指摘ごとに、丸番号 + 題、`どうなる`、`どうする`、確信度（コードを読んで言える NN% / 実機込み NN%）、`投稿する文面`。専門語は初めて出た所に括弧で訳す。丸番号は改版でも詰め直さない。
@@ -1475,10 +1480,10 @@ contains the file the finding points at.
 
 If SHA matches → proceed.
 
-**Step 1 — Return the review text.** Step build-v のコードブロックを返事に書く。投稿する文面と同じ物を書く。調整事項はコードブロックの外に書き、GitHub には送らない。
+**Step 1 — Return the review text.** Step build-v のコードブロックを返事に書く。投稿する文面と同じ物を書く。調整事項（行に結べない止める指摘を除く、リリース順や仕様判断）はコードブロックの外に書き、GitHub には送らない。
 
 **Step 2 — Post.**
-- Common payload（4a と 4b の両方でこの形を使う）: `comments[]` には新規コメントだけを入れる。各要素は `path`・`line`・`side: RIGHT`・`body`。suggestion や指摘が複数行にわたる時は `start_line`・`start_side: RIGHT` も付け、`line`・`side` は範囲の終了行にする（`line` だけだと終了行の1行だけが対象になる）。1行だけなら `start_line` は付けない。既存のボットのスレッドへの返信は `comments[]` に入れず、下の返信 API で別に送る。
+- Common payload（4a と 4b の両方でこの形を使う）: `comments[]` には新規コメントだけを入れる。各要素は `path`・`line`・`side`・`body`。`side` は差分から行番号と一緒に求め、追加行と変更後に残る文脈行は `RIGHT`、削除行は `LEFT` にする。suggestion や指摘が複数行にわたる時は `start_line`・`start_side` も付け、`line`・`side` は範囲の終了行とその側、`start_line`・`start_side` は開始行とその側にする（`line` だけだと終了行の1行だけが対象になる）。1行だけなら `start_line` は付けない。削除行を `RIGHT` にしてはいけない。範囲が削除行と追加行にまたがって1組の側で表せない時は、指摘を分ける。既存のボットのスレッドへの返信は `comments[]` に入れず、下の返信 API で別に送る。
 - New threads: one `POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `body`（Step 1 のコードブロックの中身そのまま）, `event`, `comments[]` (Common payload). `event` は MUST か SHOULD があれば `REQUEST_CHANGES`、無ければ `COMMENT`。自分の PR など `REQUEST_CHANGES` が使えない時は `COMMENT`。`event` を必ず付けて、pending にしない。新規コメントが0件でも（残りが全部返信か重複除外でも）、MUST か SHOULD があれば `comments[]` を空にして `body` と `event` 付きで投稿する。返信用の API は判定を作らないので、返信だけで終えない。
 - Reply to an existing bot thread (from Phase 3b.5): REST `POST /repos/<O>/<R>/pulls/<N>/comments/<COMMENT_ID>/replies` with `@<author>` mention.
 

@@ -89,9 +89,9 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(post).toContain('Phase 2（2d の相互確認を含む）から読み直し')
   })
 
-  it('重複除外は投稿の一覧だけに効き、判定の件数は除外前で数える', () => {
+  it('重複除外は投稿の一覧だけに効き、判定は再分類後の重要度で数える', () => {
     expect(body).toContain('**重複除外は投稿の一覧だけに効く。**')
-    expect(body).toContain('件数は 3b.5 の重複除外の前の指摘で数える')
+    expect(body).toContain('再分類を反映した後の重要度で数える')
   })
 
   it('投稿しない項目は GitHub に送る本文と分けて、調整事項に書く', () => {
@@ -106,9 +106,31 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
   it('複数行のコメントは start_line と start_side を付け、4b も同じ形を使う', () => {
     const post = body.slice(body.indexOf('##### 4a-post'), body.indexOf('#### Phase 4b'))
     expect(post).toContain('Common payload')
-    expect(post).toContain('`start_line`・`start_side: RIGHT`')
+    expect(post).toContain('`start_line`・`start_side`')
     const approve = body.slice(body.indexOf('#### Phase 4b'), body.indexOf('### Phase 4c'))
     expect(approve).toContain('Common payload')
+  })
+
+  it('削除行は LEFT、追加・文脈行は RIGHT で投稿する', () => {
+    const post = body.slice(body.indexOf('##### 4a-post'), body.indexOf('#### Phase 4b'))
+    expect(post).toContain('削除行は `LEFT`')
+    expect(post).toContain('削除行を `RIGHT` にしてはいけない')
+    expect(post).not.toContain('`side: RIGHT`・`body`')
+  })
+
+  it('行に結べない止める指摘は GitHub の review 本文に理由を書く', () => {
+    const build = body.slice(body.indexOf('###### Step build-h'), body.indexOf('###### Step build-i'))
+    expect(build).toContain('行に結べない止める指摘')
+    expect(build).toContain('unanchored finding counted as MUST/SHOULD is absent from the GitHub review body')
+    expect(build).toContain('does not count as MUST/SHOULD')
+    const reviewText = body.slice(body.indexOf('###### Step build-v'), body.indexOf('##### 4a-post'))
+    expect(reviewText).toContain('作者に理由が見えるよう')
+  })
+
+  it('Qへ再分類した指摘は MUST・SHOULD の件数に入れない', () => {
+    expect(body).toContain('`[Q]` に変えた指摘は MUST・SHOULD の件数に入れない')
+    expect(body).toContain('再分類を反映した後の重要度')
+    expect(body).toContain('重複で投稿を省くだけの未修正の MUST・SHOULD は残す')
   })
 
   it('新規コメントが0件でも MUST か SHOULD があれば review を投稿し、返信は comments[] に入れない', () => {
