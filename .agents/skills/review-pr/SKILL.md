@@ -1038,6 +1038,7 @@ A finding is **kept** only if all three hold:
 - (D) **Reachable** — the surface the finding says breaks is actually live for the users it names
 
 Drop if (A) fails, (B) fails (line drift), or (C) hits. Do NOT trust subagent line numbers without re-verification — subagent outputs frequently have line drift.
+削除されたファイルや削除行への指摘では、(B) を変更後のファイルではなく差分の `LEFT` 側と merge-base の内容で確かめる。変更後にそのファイルや行が無いことだけでは落とさない。
 
 **(D) Reachability — a "this breaks X" claim needs X to be reachable.**
 
@@ -1163,7 +1164,7 @@ Cross-review @<headRefOid-short> (<codex|claude-subagent>): R<n> / agree X / ref
 
 #### Phase 3e — Gate ② (posting / Approve decision)
 
-Mechanical branch on counts (no AI judgment). 件数は再分類を反映した後の重要度で数える（`[Q]` へ変えた指摘は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD は残す）:
+Mechanical branch on counts (no AI judgment). 件数は再分類を反映した後の重要度で数える（`[Q]` へ変えた指摘は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD は残す）。MUST・SHOULD の件数に入れる前に、各行に結べるかと作者がこの PR で直せるかを確かめる。行に結べず、作者がこの PR で動けない調整事項（リリース順・仕様判断など）は、この時点で MUST・SHOULD の件数から外す。行に結べないが作者がこの PR で直せる止める指摘だけは残す:
 
 | Condition | Branch |
 | --- | --- |
@@ -1246,7 +1247,7 @@ A comment is posted inline only when it anchors to a concrete line range in this
 Anything that cannot be anchored — release ordering, which PR should ship first, spec
 arbitration, a point that spans several files with no single owning line — **does not get
 an inline comment.** If it still blocks this PR as MUST or SHOULD and the author can act on
-it here, the GitHub review body must say what breaks and what to do in a short 「行に結べない止める指摘」 section (one item, at most two lines each). Otherwise it does not count as MUST/SHOULD and goes in the chat summary only, as 「調整事項」 written outside the Step build-v code block (the code block is the text sent to GitHub).
+it here, the GitHub review body must say what breaks and what to do in a short 「行に結べない止める指摘」 section (one item, at most two lines each). Otherwise Phase 3e has already excluded it from MUST/SHOULD counts, and it goes in the chat summary only, as 「調整事項」 written outside the Step build-v code block (the code block is the text sent to GitHub).
 
 Reason: an unanchored inline comment lands as a PR-level wall of text the author cannot act
 on in place, and the thread cannot be resolved by an edit. A blocking finding still needs a
