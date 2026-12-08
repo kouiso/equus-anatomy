@@ -174,6 +174,9 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     const reread = section('###### Step build-ii', '###### Step build-iii')
     expect(reread).toContain('Confirm the suggestion target is a `RIGHT`-side post-change range')
     expect(reread).toContain('validating a `LEFT`-only deletion finding')
+    const reviewText = section('###### Step build-v', '##### 4a-post')
+    expect(reviewText).toContain('on contiguous `RIGHT` lines carries a `suggestion` block')
+    expect(reviewText).toContain('a `LEFT`-only deletion finding does not force a suggestion')
   })
 
   it('Qへ再分類した指摘は MUST・SHOULD の件数に入れない', () => {

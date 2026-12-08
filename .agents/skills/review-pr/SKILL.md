@@ -1472,8 +1472,8 @@ Detection: a report/summary mentions a PR by number without its title on first m
 3. PR ごとのマージ可否（調整事項に書く。コードブロックには入れない）: `はい` / `いいえ`（何が残るか）/ `はい（ただし<PR>のマージが先）`。赤い `reviewDecision`・失敗チェック・古い Approve だけを理由に `いいえ` と書かない（Phase 4c の3手で確かめる）。
 
 **投稿規則の確認（各コメント）.** 投稿する各コメントに4つの規則を当てる: (1) inline-only — a finding with no diff-line anchor is not posted,
-(2) a single-location fix of ≤10 lines carries a `suggestion` block and the `修正案つき` tag
-agrees with it, (3) a finding under 90% confidence carries fallible framing inside the body,
+(2) a single-location fix of ≤10 lines on contiguous `RIGHT` lines carries a `suggestion` block and the `修正案つき` tag
+agrees with it; a `LEFT`-only deletion finding does not force a suggestion against the post-change file and instead says what to restore or change, and where, (3) a finding under 90% confidence carries fallible framing inside the body,
 (4) prose stays under ~350 chars, casual standard Japanese, 🙏 at most once.
 
 Origin: 2026-07-30 kouiso — 「フランクにするのと簡潔単純明快にするのと、suggestion入れられるところには
