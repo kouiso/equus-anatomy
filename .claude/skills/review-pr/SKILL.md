@@ -1008,7 +1008,7 @@ say in the first line that the previous round missed them. Do not present a drip
 
 Phase 3 produces a triaged finding list, not posted comments. Posting happens in Phase 4.
 
-Sub-phase order: **3a → 3b → 3b.5 → 3c (past-comment handling) → 3d (summary) → 3e (gate ②)**.
+Sub-phase order: **3a → 3b → 3b.5 → 3b.7 (anchor triage) → 3c (past-comment handling) → 3d (summary) → 3e (gate ②)**.
 
 #### Phase 3a — Catalog match + 3-axis AND filter
 
@@ -1030,10 +1030,10 @@ For each candidate finding, run two checks:
 
 **Check 2 — 3-axis AND** (memory: Finding 採用基準):
 
-A finding is **kept** only if all three hold:
+A finding is **kept** only if all four hold:
 
 - (A) Contributes to PR improvement (not a no-op observation)
-- (B) Factually correct — re-read the actual diff line `git show origin/<branch>:<path>` and verify symbols / line numbers match
+- (B) Factually correct — locate the exact diff hunk and verify symbols / line numbers on the side the finding uses. Added lines and context lines are checked against the reviewed head (`git show origin/<branch>:<path>`). Deleted lines are checked against the pre-change side of the diff; a file missing at the head is not a reason to drop a deletion finding by itself
 - (C) Not duplicate (deferred to Phase 3b.5)
 - (D) **Reachable** — the surface the finding says breaks is actually live for the users it names
 
@@ -1112,9 +1112,24 @@ Compare each finding against all existing review comments fetched in Phase 1. Fo
 | Kouiso's own past comment | Hand off to Phase 3c (past-comment handling) — do NOT drop here |
 | Weak symbol match | Keep finding, annotate `重複候補あり: <reviewer> #thread` in summary; the AI decides in Phase 4 |
 
-**重複除外は投稿の一覧だけに効く。** 3e の件数と承認の判定は、3a・3b・3b.5 での再分類を反映した後の重要度で数える。作者の説明を読んで `[Q]` に変えた指摘は MUST・SHOULD の件数に入れない。一方、人やボットがすでに指摘しているという理由だけで新規投稿を省いた、今の head で確認した未修正の MUST・SHOULD は、数から消さない。
+**重複除外は投稿の一覧だけに効く。** 3e の件数と承認の判定は、3a・3b・3b.5・3b.7 での再分類を反映した後の重要度で数える。作者の説明を読んで `[Q]` に変えた指摘は MUST・SHOULD の件数に入れない。一方、人やボットがすでに指摘しているという理由だけで新規投稿を省いた、今の head で確認した未修正の MUST・SHOULD は、数から消さない。
 
 **Multi-file finding**: if one finding logically applies to multiple files, prefer keeping it as a single conceptual finding but post N threads (one per file, one line range each, cross-referencing the others by URL). Do NOT post a thread on file A that mentions file B's lines — GitHub line resolution requires the comment be on the actual line.
+
+#### Phase 3b.7 — Anchor triage (before gate ②)
+
+Gate ② の前に、残った各 finding へ投稿位置と件数への入れ方を確定する。ここで確定した件数だけを 3e が読む。4a-build の段階で重要度や件数を変えない。
+
+| kind | rule | count in 3e |
+| --- | --- | --- |
+| anchorable inline finding | file・start/end line・side を確定する。追加行と変更後に残る文脈行は `RIGHT`、削除行は `LEFT`。削除ファイルへの指摘も `LEFT` で残せる | severity のまま数える |
+| unanchored blocking finding | 行へ結べないが、この diff の作者が直せる MUST・SHOULD。review 本文の「行に結べない止める指摘」へ入れる印を付ける | severity のまま数える |
+| coordination | リリース順・どの PR を先に出すか・kouiso の仕様判断など、この diff の欠陥ではない物 | MUST・SHOULD に数えず「調整事項」へ送る |
+
+`RIGHT` はレビュー対象 head、`LEFT` は差分の変更前側で行番号と識別子を照合する。確定した side・行番号・review-body 印を Phase 4 まで引き継ぐ。1組の side で表せない範囲は指摘を分ける。
+
+Detection: Phase 3e が anchor triage 前の件数で分岐した = VIOLATION.
+Detection: 4a-build で coordination を MUST・SHOULD から外した後も Phase 4a のまま進んだ = VIOLATION.
 
 #### Phase 3c — Past-comment handling
 
@@ -1163,7 +1178,7 @@ Cross-review @<headRefOid-short> (<codex|claude-subagent>): R<n> / agree X / ref
 
 #### Phase 3e — Gate ② (posting / Approve decision)
 
-Mechanical branch on counts (no AI judgment). 件数は再分類を反映した後の重要度で数える（`[Q]` へ変えた指摘は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD は残す）:
+Mechanical branch on counts (no AI judgment). 件数は 3b.7 の anchor triage を終えた後の重要度で数える（`[Q]` へ変えた指摘と coordination は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD は残す）:
 
 | Condition | Branch |
 | --- | --- |
@@ -1242,21 +1257,15 @@ Detection: 90% 以上の finding に保険文が付いとる = VIOLATION（信�
 
 ###### Step build-h: Inline-anchorable or not posted
 
-A comment is posted inline only when it anchors to a concrete line range in this PR's diff.
-Anything that cannot be anchored — release ordering, which PR should ship first, spec
-arbitration, a point that spans several files with no single owning line — **does not get
-an inline comment.** If it still blocks this PR as MUST or SHOULD and the author can act on
-it here, the GitHub review body must say what breaks and what to do in a short 「行に結べない止める指摘」 section (one item, at most two lines each). Otherwise it does not count as MUST/SHOULD and goes in the chat summary only, as 「調整事項」 written outside the Step build-v code block (the code block is the text sent to GitHub).
+A comment is posted inline only when Phase 3b.7 anchored it to a concrete line range in this PR's diff.
+An unanchored blocking finding goes to the short 「行に結べない止める指摘」 section of the GitHub review body (one item, at most two lines each). Coordination already left the gate in Phase 3b.7 and stays outside the Step build-v code block as 「調整事項」.
 
 Reason: an unanchored inline comment lands as a PR-level wall of text the author cannot act
 on in place, and the thread cannot be resolved by an edit. A blocking finding still needs a
 reason the author can read; release ordering and kouiso's spec arbitration are not defects
 in this diff, so they must not manufacture `REQUEST_CHANGES`.
 
-Before writing prose, answer for each finding: which file, which start line, which end line.
-No answer → decide whether it is a blocking finding that belongs in the short review-body
-section, or coordination that stays out of the gate. Do not attach it to the nearest
-loosely-related line.
+Before writing prose, read the Phase 3b.7 result: file, start/end line, side, and whether the review-body mark is set. Missing answer → stop and redo Phase 3b.7 and Phase 3e; do not reclassify the count here after the gate was already taken. Do not attach the finding to the nearest loosely-related line.
 
 Exception: a single PR-level comment is allowed when kouiso explicitly asks for one this round.
 

@@ -122,13 +122,27 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     const build = body.slice(body.indexOf('###### Step build-h'), body.indexOf('###### Step build-i'))
     expect(build).toContain('行に結べない止める指摘')
     expect(build).toContain('unanchored finding counted as MUST/SHOULD is absent from the GitHub review body')
-    expect(build).toContain('does not count as MUST/SHOULD')
+    expect(build).toContain('stop and redo Phase 3b.7 and Phase 3e')
     const reviewText = body.slice(body.indexOf('###### Step build-v'), body.indexOf('##### 4a-post'))
     expect(reviewText).toContain('作者に理由が見えるよう')
     const post = body.slice(body.indexOf('##### 4a-post'), body.indexOf('#### Phase 4b'))
     expect(post).toContain('Body coverage')
     expect(post).toContain('行に結べない止める指摘は `body` に題・根拠・直し方を書く')
     expect(body).toContain("MUST/SHOULD among them go in the same review's body")
+  })
+
+  it('anchor triage は gate の前に投稿位置と件数を確定する', () => {
+    expect(body).toContain('3a → 3b → 3b.5 → 3b.7 (anchor triage)')
+    expect(body.indexOf('#### Phase 3b.7')).toBeLessThan(body.indexOf('#### Phase 3e'))
+    expect(body).toContain('ここで確定した件数だけを 3e が読む')
+    expect(body).toContain('4a-build の段階で重要度や件数を変えない')
+    expect(body).toContain('coordination は MUST・SHOULD に数えない')
+  })
+
+  it('削除行と削除ファイルの指摘は LEFT 側で照合して残す', () => {
+    expect(body).toContain('Deleted lines are checked against the pre-change side of the diff')
+    expect(body).toContain('a file missing at the head is not a reason to drop a deletion finding by itself')
+    expect(body).toContain('`LEFT` は差分の変更前側で行番号と識別子を照合する')
   })
 
   it('Qへ再分類した指摘は MUST・SHOULD の件数に入れない', () => {
