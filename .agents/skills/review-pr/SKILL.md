@@ -1008,7 +1008,7 @@ say in the first line that the previous round missed them. Do not present a drip
 
 Phase 3 produces a triaged finding list, not posted comments. Posting happens in Phase 4.
 
-Sub-phase order: **3a → 3b → 3b.5 → 3b.7 (anchor triage) → 3c (past-comment handling) → 3d (summary) → 3e (gate ②)**.
+Sub-phase order: **3a → 3b → 3b.4 (anchor triage) → 3b.5 (duplicate filter) → 3c (past-comment handling) → 3d (summary) → 3e (gate ②)**.
 
 #### Phase 3a — Catalog match + 3-axis AND filter
 
@@ -1091,32 +1091,7 @@ Origin: 2026-07-30 kouiso 「webはいままいぺーじや課金管理以外の
 | PR diff 外の既存コード | **drop** (scope violation) |
 | domain core / shared util / shared schema | no adjustment |
 
-#### Phase 3b.5 — Duplicate-indication filter (all reviewers + bots + self-comments)
-
-Compare each finding against all existing review comments fetched in Phase 1. For Devin Review and CodeRabbit, also compare against the `reviewThreads` re-fetched before 2d step 3 (public repositories); use the Phase 1 result for all other reviewers.
-
-**Match criterion (AI-runnable, all three must hold)**:
-
-1. File path identical
-2. Line range overlap (any intersection)
-3. Symbol match: at least one identifier (variable / function / type name) appears in both the finding and the existing comment
-
-**Action map**:
-
-| Existing comment source | Action |
-| --- | --- |
-| CodeRabbit / other bot, thread NOT resolved | Reserve as `reply` to existing thread. Reply body mentions PR author + adds the reviewer's perspective + reminds author to reply to the original bot comment |
-| CodeRabbit / other bot, thread resolved | Treat as new finding (resolved = the conversation is closed; raise fresh thread if still relevant) |
-| Human reviewer (not kouiso) | Drop the finding. Record `重複により drop: <reviewer> #thread <topic>` in summary |
-| PR author's self-comment (reasoning explanation) | If parent needs to challenge → re-tag as `[Q]`. Otherwise drop |
-| Kouiso's own past comment | Hand off to Phase 3c (past-comment handling) — do NOT drop here |
-| Weak symbol match | Keep finding, annotate `重複候補あり: <reviewer> #thread` in summary; the AI decides in Phase 4 |
-
-**重複除外は投稿の一覧だけに効く。** 3e の件数と承認の判定は、3a・3b・3b.5・3b.7 での再分類を反映した後の重要度で数える。作者の説明を読んで `[Q]` に変えた指摘は MUST・SHOULD の件数に入れない。一方、人やボットがすでに指摘しているという理由だけで新規投稿を省いた、今の head で確認した未修正の MUST・SHOULD は、数から消さない。
-
-**Multi-file finding**: if one finding logically applies to multiple files, prefer keeping it as a single conceptual finding but post N threads (one per file, one line range each, cross-referencing the others by URL). Do NOT post a thread on file A that mentions file B's lines — GitHub line resolution requires the comment be on the actual line.
-
-#### Phase 3b.7 — Anchor triage (before gate ②)
+#### Phase 3b.4 — Anchor triage (before gate ②)
 
 Gate ② の前に、残った各 finding へ投稿位置と件数への入れ方を確定する。ここで確定した件数だけを 3e が読む。4a-build の段階で重要度や件数を変えない。
 
@@ -1130,6 +1105,34 @@ Gate ② の前に、残った各 finding へ投稿位置と件数への入れ�
 
 Detection: Phase 3e が anchor triage 前の件数で分岐した = VIOLATION.
 Detection: 4a-build で coordination を MUST・SHOULD から外した後も Phase 4a のまま進んだ = VIOLATION.
+
+#### Phase 3b.5 — Duplicate-indication filter (all reviewers + bots + self-comments)
+
+Compare each finding against all existing review comments fetched in Phase 1. For Devin Review and CodeRabbit, also compare against the `reviewThreads` re-fetched before 2d step 3 (public repositories); use the Phase 1 result for all other reviewers.
+
+**Match criterion (AI-runnable, all four must hold)**:
+
+1. File path identical
+2. Diff side identical: compare `LEFT` findings only with `LEFT` comments and `RIGHT` findings only with `RIGHT` comments. An existing comment whose side is unknown is not an automatic duplicate
+3. Line range overlap within that side's file version (any intersection)
+4. Symbol match: at least one identifier (variable / function / type name) appears in both the finding and the existing comment
+
+A hit on the opposite side is not a duplicate by itself. If the topic text is the same, keep the finding and annotate `重複候補あり: <reviewer> #thread`; the AI decides in Phase 4.
+
+**Action map**:
+
+| Existing comment source | Action |
+| --- | --- |
+| CodeRabbit / other bot, thread NOT resolved | Reserve as `reply` to existing thread. Reply body mentions PR author + adds the reviewer's perspective + reminds author to reply to the original bot comment |
+| CodeRabbit / other bot, thread resolved | Treat as new finding (resolved = the conversation is closed; raise fresh thread if still relevant) |
+| Human reviewer (not kouiso) | Drop the finding. Record `重複により drop: <reviewer> #thread <topic>` in summary |
+| PR author's self-comment (reasoning explanation) | If parent needs to challenge → re-tag as `[Q]`. Otherwise drop |
+| Kouiso's own past comment | Hand off to Phase 3c (past-comment handling) — do NOT drop here |
+| Weak symbol match | Keep finding, annotate `重複候補あり: <reviewer> #thread` in summary; the AI decides in Phase 4 |
+
+**重複除外は投稿の一覧だけに効く。** 3e の件数と承認の判定は、3a・3b・3b.4・3b.5 での再分類を反映した後の重要度で数える。作者の説明を読んで `[Q]` に変えた指摘は MUST・SHOULD の件数に入れない。一方、人やボットがすでに指摘しているという理由だけで新規投稿を省いた、今の head で確認した未修正の MUST・SHOULD は、数から消さない。
+
+**Multi-file finding**: if one finding logically applies to multiple files, prefer keeping it as a single conceptual finding but post N threads (one per file, one line range each, cross-referencing the others by URL). Do NOT post a thread on file A that mentions file B's lines — GitHub line resolution requires the comment be on the actual line.
 
 #### Phase 3c — Past-comment handling
 
@@ -1178,7 +1181,7 @@ Cross-review @<headRefOid-short> (<codex|claude-subagent>): R<n> / agree X / ref
 
 #### Phase 3e — Gate ② (posting / Approve decision)
 
-Mechanical branch on counts (no AI judgment). 件数は 3b.7 の anchor triage を終えた後の重要度で数える（`[Q]` へ変えた指摘と coordination は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD は残す）:
+Mechanical branch on counts (no AI judgment). 件数は 3b.4 の anchor triage を終えた後の重要度で数える（`[Q]` へ変えた指摘と coordination は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD は残す）:
 
 | Condition | Branch |
 | --- | --- |
@@ -1257,15 +1260,15 @@ Detection: 90% 以上の finding に保険文が付いとる = VIOLATION（信�
 
 ###### Step build-h: Inline-anchorable or not posted
 
-A comment is posted inline only when Phase 3b.7 anchored it to a concrete line range in this PR's diff.
-An unanchored blocking finding goes to the short 「行に結べない止める指摘」 section of the GitHub review body (one item, at most two lines each). Coordination already left the gate in Phase 3b.7 and stays outside the Step build-v code block as 「調整事項」.
+A comment is posted inline only when Phase 3b.4 anchored it to a concrete line range in this PR's diff.
+An unanchored blocking finding goes to the short 「行に結べない止める指摘」 section of the GitHub review body (one item, at most two lines each). Coordination already left the gate in Phase 3b.4 and stays outside the Step build-v code block as 「調整事項」.
 
 Reason: an unanchored inline comment lands as a PR-level wall of text the author cannot act
 on in place, and the thread cannot be resolved by an edit. A blocking finding still needs a
 reason the author can read; release ordering and kouiso's spec arbitration are not defects
 in this diff, so they must not manufacture `REQUEST_CHANGES`.
 
-Before writing prose, read the Phase 3b.7 result: file, start/end line, side, and whether the review-body mark is set. Missing answer → stop and redo Phase 3b.7 and Phase 3e; do not reclassify the count here after the gate was already taken. Do not attach the finding to the nearest loosely-related line.
+Before writing prose, read the Phase 3b.4 result: file, start/end line, side, and whether the review-body mark is set. Missing answer → stop and redo Phase 3b.4 and Phase 3e; do not reclassify the count here after the gate was already taken. Do not attach the finding to the nearest loosely-related line.
 
 Exception: a single PR-level comment is allowed when kouiso explicitly asks for one this round.
 
@@ -1278,7 +1281,7 @@ Detection: a body contains `相談させてください` / `別PRで先に入れ
 
 ###### Step build-i: Suggestion block — default yes, and say why when not
 
-A suggestion block goes in **whenever a concrete fix fits a contiguous line range.** This is the
+A suggestion block goes in **whenever a concrete fix fits a contiguous `RIGHT` line range in the post-change file.** This is the
 default, not an option. The author can apply it with one click; prose describing the same fix
 costs them a translation step and invites a wrong guess.
 
@@ -1288,15 +1291,16 @@ An omission with no stated reason is not allowed.
 
 | Situation | Suggestion block |
 | --- | --- |
-| Concrete fix, contiguous lines | Required |
+| Concrete fix, contiguous `RIGHT` lines | Required |
+| `LEFT`-only deletion finding | Omit + say what to restore or change, and where. Do not force a suggestion against the shifted post-change line |
 | Fix spans non-contiguous lines | Omit + state that in the body |
 | Fix lives in another file or repo | Omit + name where it goes |
 | Direction only, no settled code | Omit + say the shape is still open |
 
-Detection: a finding with a contiguous concrete fix posted without a suggestion block = VIOLATION.
+Detection: a finding with a contiguous concrete fix on `RIGHT` lines posted without a suggestion block = VIOLATION.
 Detection: a comment with no suggestion block and no stated reason for its absence = VIOLATION.
 Detection: the post set for one PR has zero suggestion blocks AND ≥1 finding whose fix is
-  contiguous = VIOLATION.
+  contiguous on `RIGHT` lines = VIOLATION.
 
 Origin: 2026-07-30 kouiso 「フランクにするのと簡潔単純明快にするのと、suggestion 入れられる
 ところにはsuggestion いれるのと、インラインコメントにできないやつは基本的にはupしないのと、
@@ -1314,15 +1318,17 @@ Detection も無かった。inline にできん指摘を落とす手順は存在
 
 ```
 For every suggestion block:
-1. Read the file at the exact startLine-line range using `git show origin/<branch>:<path>`
-2. List EVERY line in the range and what it contains
-3. Verify: Does EVERY line in the range need to be replaced?
-4. If ANY line should be preserved → adjust the range or split into multiple comments
-5. Variable rename: expand the range to cover every reference in the same contiguous code
-6. Non-contiguous deletions: describe them in prose — never stretch one suggestion across the gap
+1. Confirm the suggestion target is a `RIGHT`-side post-change range. `LEFT`-only deletion findings do not carry a mandatory suggestion block
+2. Read the file at the exact startLine-line range using `git show origin/<branch>:<path>`
+3. List EVERY line in the range and what it contains
+4. Verify: Does EVERY line in the range need to be replaced?
+5. If ANY line should be preserved → adjust the range or split into multiple comments
+6. Variable rename: expand the range to cover every reference in the same contiguous code
+7. Non-contiguous deletions: describe them in prose — never stretch one suggestion across the gap
 ```
 
 **Prohibited**: setting `startLine` / `line` from Phase 2 summaries without re-reading.
+**Prohibited**: validating a `LEFT`-only deletion finding's old line numbers against the post-change file as if they were the suggestion target.
 
 ###### Step build-iii: Construct the body (memory: Review comment 文体ルール)
 
