@@ -141,11 +141,14 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(body).toContain("MUST/SHOULD among them go in the same review's body")
   })
 
-  it('anchor triage は重複判定と gate の前に投稿位置と件数を確定する', () => {
+  it('anchor triage は重複判定と gate の前に投稿位置を確定し、件数は再分類後に数える', () => {
     expect(body).toContain('3a → 3b → 3b.4 (anchor triage) → 3b.5 (duplicate filter)')
     expect(body.indexOf('#### Phase 3b.4')).toBeLessThan(body.indexOf('#### Phase 3b.5'))
     expect(body.indexOf('#### Phase 3b.5')).toBeLessThan(body.indexOf('#### Phase 3e'))
-    expect(body).toContain('ここで確定した件数だけを 3e が読む')
+    expect(body).not.toContain('ここで確定した件数だけを 3e が読む')
+    expect(body).toContain('件数はここで固定せず')
+    expect(body).toContain('3b.5 の重複判定と作者説明による再分類まで反映した重要度を 3e が読む')
+    expect(body).toContain('3b.5 の duplicate/self-comment handling を終えた後の重要度で数える')
     expect(body).toContain('4a-build の段階で重要度や件数を変えない')
     expect(body).toContain('coordination は MUST・SHOULD に数えない')
   })

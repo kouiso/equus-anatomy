@@ -1093,17 +1093,17 @@ Origin: 2026-07-30 kouiso 「webはいままいぺーじや課金管理以外の
 
 #### Phase 3b.4 — Anchor triage (before gate ②)
 
-Gate ② の前に、残った各 finding へ投稿位置と件数への入れ方を確定する。ここで確定した件数だけを 3e が読む。4a-build の段階で重要度や件数を変えない。
+Gate ② の前に、残った各 finding へ投稿位置と件数への入れ方を確定する。件数はここで固定せず、3b.5 の重複判定と作者説明による再分類まで反映した重要度を 3e が読む。4a-build の段階で重要度や件数を変えない。
 
 | kind | rule | count in 3e |
 | --- | --- | --- |
-| anchorable inline finding | file・start/end line・side を確定する。追加行と変更後に残る文脈行は `RIGHT`、削除行は `LEFT`。削除ファイルへの指摘も `LEFT` で残せる | severity のまま数える |
-| unanchored blocking finding | 行へ結べないが、この diff の作者が直せる MUST・SHOULD。review 本文の「行に結べない止める指摘」へ入れる印を付ける | severity のまま数える |
+| anchorable inline finding | file・start/end line・side を確定する。追加行と変更後に残る文脈行は `RIGHT`、削除行は `LEFT`。削除ファイルへの指摘も `LEFT` で残せる | 3b.5 の再分類後の severity で数える |
+| unanchored blocking finding | 行へ結べないが、この diff の作者が直せる MUST・SHOULD。review 本文の「行に結べない止める指摘」へ入れる印を付ける | 3b.5 の再分類後の severity で数える |
 | coordination | リリース順・どの PR を先に出すか・kouiso の仕様判断など、この diff の欠陥ではない物 | MUST・SHOULD に数えず「調整事項」へ送る |
 
 `RIGHT` はレビュー対象 head、`LEFT` は差分の変更前側で行番号と識別子を照合する。確定した side・行番号・review-body 印を Phase 4 まで引き継ぐ。1組の side で表せない範囲は指摘を分ける。
 
-Detection: Phase 3e が anchor triage 前の件数で分岐した = VIOLATION.
+Detection: Phase 3e が anchor triage 前、または 3b.5 の再分類前の件数で分岐した = VIOLATION.
 Detection: 4a-build で coordination を MUST・SHOULD から外した後も Phase 4a のまま進んだ = VIOLATION.
 
 #### Phase 3b.5 — Duplicate-indication filter (all reviewers + bots + self-comments)
@@ -1181,7 +1181,7 @@ Cross-review @<headRefOid-short> (<codex|claude-subagent>): R<n> / agree X / ref
 
 #### Phase 3e — Gate ② (posting / Approve decision)
 
-Mechanical branch on counts (no AI judgment). 件数は 3b.4 の anchor triage を終えた後の重要度で数える（`[Q]` へ変えた指摘と coordination は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD は残す）:
+Mechanical branch on counts (no AI judgment). 件数は 3b.4 の anchor triage と 3b.5 の duplicate/self-comment handling を終えた後の重要度で数える（`[Q]` へ変えた指摘と coordination は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD は残す）:
 
 | Condition | Branch |
 | --- | --- |
