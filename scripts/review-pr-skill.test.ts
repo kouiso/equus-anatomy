@@ -125,6 +125,10 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(build).toContain('Phase 3e has already excluded it from MUST/SHOULD counts')
     const reviewText = body.slice(body.indexOf('###### Step build-v'), body.indexOf('##### 4a-post'))
     expect(reviewText).toContain('作者に理由が見えるよう')
+    const post = body.slice(body.indexOf('##### 4a-post'), body.indexOf('#### Phase 4b'))
+    expect(post).toContain('Body coverage')
+    expect(post).toContain('行に結べない止める指摘は `body` に題・根拠・直し方を書く')
+    expect(body).toContain("MUST/SHOULD among them go in the same review's body")
   })
 
   it('行に結べず作者が動けない調整事項は gate の前に件数から外す', () => {
