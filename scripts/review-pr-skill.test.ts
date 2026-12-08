@@ -1,0 +1,206 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+
+const SKILL = '.agents/skills/review-pr/SKILL.md'
+
+// review-pr は「pending にせず、承認も待たず、そのまま投稿する」形に直した。
+// 別の節に旧モードの手順が残ると指示が食い違うので、投稿まわりの約束を機械で突き合わせる。
+describe('review-pr skill の投稿まわりに旧モードが残っていない', () => {
+  const body = readFileSync(SKILL, 'utf8')
+  const section = (startMarker: string, endMarker?: string) => {
+    const start = body.indexOf(startMarker)
+    expect(start, `${startMarker} がある`).toBeGreaterThanOrEqual(0)
+    if (!endMarker) return body.slice(start)
+    const end = body.indexOf(endMarker, start + startMarker.length)
+    expect(end, `${endMarker} は ${startMarker} の後ろにある`).toBeGreaterThan(start)
+    return body.slice(start, end)
+  }
+
+  it('旧モードの語（READ-ONLY・MODE 宣言・Submit の手番）が無い', () => {
+    expect(body).not.toMatch(/READ-ONLY でも/)
+    expect(body).not.toMatch(/^MODE:/m)
+    expect(body).not.toMatch(/Submit (は|を|する)/)
+  })
+
+  it('pending の取得・書換・削除を指示していない', () => {
+    expect(body).not.toContain('reviews(states:PENDING')
+    expect(body).not.toContain('reviews(states: PENDING')
+    expect(body).not.toMatch(/既存 draft 処理/)
+    expect(body).not.toMatch(/existing-draft/)
+  })
+
+  it('UI 未確認の規則が event を COMMENT 固定にしていない（MUST があれば REQUEST_CHANGES）', () => {
+    const unseenIndex = body.indexOf('**UI unseen = Approve しない。**')
+    expect(unseenIndex, 'UI unseen の見出しがある').toBeGreaterThanOrEqual(0)
+    const unseen = body.slice(unseenIndex)
+    const detectionIndex = unseen.indexOf('Detection:')
+    expect(detectionIndex, 'UI unseen の Detection 行がある').toBeGreaterThanOrEqual(0)
+    const rule = unseen.slice(0, detectionIndex)
+    expect(rule).toContain('REQUEST_CHANGES')
+    expect(rule).not.toMatch(/post via Phase 4a with\s+`event: COMMENT`/)
+  })
+
+  it('投稿する review は commit_id にレビュー対象 headを付ける（投稿 API の3行すべて）', () => {
+    const posts = body.split('\n').filter((line) => line.includes('POST /repos/<O>/<R>/pulls/<N>/reviews'))
+    // 投稿の節の説明・4a の新規スレッド・4b の Approve の3行だけを対象にする。
+    // 件数の下限だけにすると、1行から commit_id が消えても通る。
+    expect(posts.length).toBe(3)
+    for (const line of posts) {
+      expect(line, line).toContain('commit_id')
+    }
+  })
+
+  it('inline posting の節でも event を COMMENT 固定にしていない', () => {
+    const inline = section('## Inline posting is mandatory')
+    expect(inline).not.toContain('event=COMMENT')
+    expect(inline).not.toContain('`event: COMMENT`')
+  })
+
+  it('pending 廃止後の「下書き」前提の語が残っていない', () => {
+    expect(body).not.toContain('no drafts')
+    expect(body).not.toContain('post drafts')
+    expect(body).not.toContain('to the drafts')
+  })
+
+  it('4b の Approve の前に head の再確認（Step 0）を求めている', () => {
+    const approve = section('#### Phase 4b', '### Phase 4c')
+    expect(approve).toContain('Step 0')
+    expect(approve).toContain('commit_id')
+  })
+
+  it('APPROVE を使えない時の COMMENT は空 body にしない', () => {
+    const approve = section('#### Phase 4b', '### Phase 4c')
+    expect(approve).toContain('`COMMENT` の body が空になる時は')
+    expect(approve).toContain('Approve として投稿できないため、コメントで確認しました。')
+  })
+
+  it('4a の投稿は review 全体の body を渡す', () => {
+    const line = body.split('\n').find((entry) => entry.startsWith('- New threads:'))
+    expect(line).toContain('`body`')
+  })
+
+  it('head が動いた時は新しい head・新しい Phase 3e で判定し直す', () => {
+    expect(body).toContain('replace the reviewed head SHA with the new head')
+    expect(body).toContain('The new Phase 3e result decides whether the flow goes to 4a or 4b')
+    expect(body).toContain('Step 0 で確かめたレビュー対象 head')
+  })
+
+  it('UI 未確認でも MUST/SHOULD の event 優先順位を落とさない', () => {
+    expect(body).toContain('UI 未確認は Approve を止めるだけで、event の優先順位を変えない')
+  })
+
+  it('head が動いた時は Phase 2 と相互確認からやり直す（投稿前・4b・投稿後）', () => {
+    const step0 = body.slice(body.indexOf('**Step 0 — Pre-post SHA drift check'), body.indexOf('**Step 1 — Return the review text.**'))
+    expect(step0).toContain('re-run Phase 2 (including the 2d cross-review)')
+    const approve = body.slice(body.indexOf('#### Phase 4b'), body.indexOf('### Phase 4c'))
+    expect(approve).toContain('Phase 2（2d の相互確認を含む）')
+    const post = body.slice(body.indexOf('### Phase 5'), body.indexOf('## API Reference'))
+    expect(post).toContain('re-run Phase 2 (including the 2d cross-review)')
+    expect(post).toContain('Phase 2（2d の相互確認を含む）から読み直し')
+  })
+
+  it('重複除外は投稿の一覧だけに効き、判定は再分類後の重要度で数える', () => {
+    expect(body).toContain('**重複除外は投稿の一覧だけに効く。**')
+    expect(body).toContain('再分類を反映した後の重要度で数える')
+  })
+
+  it('投稿しない項目は GitHub に送る本文と分けて、調整事項に書く', () => {
+    const start = body.indexOf('###### Step build-v')
+    const end = body.indexOf('##### 4a-post')
+    const section = body.slice(start, end)
+    expect(section).toContain('「調整事項」')
+    expect(section).toContain('GitHub には送らない')
+    expect(body).not.toContain('findings on lines outside the diff go in the review body')
+  })
+
+  it('複数行のコメントは start_line と start_side を付け、4b も同じ形を使う', () => {
+    const post = body.slice(body.indexOf('##### 4a-post'), body.indexOf('#### Phase 4b'))
+    expect(post).toContain('Common payload')
+    expect(post).toContain('`start_line`・`start_side`')
+    const approve = body.slice(body.indexOf('#### Phase 4b'), body.indexOf('### Phase 4c'))
+    expect(approve).toContain('Common payload')
+  })
+
+  it('削除行は LEFT、追加・文脈行は RIGHT で投稿する', () => {
+    const post = body.slice(body.indexOf('##### 4a-post'), body.indexOf('#### Phase 4b'))
+    expect(post).toContain('削除行は `LEFT`')
+    expect(post).toContain('削除行を `RIGHT` にしてはいけない')
+    expect(post).not.toContain('`side: RIGHT`・`body`')
+  })
+
+  it('行に結べない止める指摘は GitHub の review 本文に理由を書く', () => {
+    const build = body.slice(body.indexOf('###### Step build-h'), body.indexOf('###### Step build-i'))
+    expect(build).toContain('行に結べない止める指摘')
+    expect(build).toContain('unanchored finding counted as MUST/SHOULD is absent from the GitHub review body')
+    expect(build).toContain('stop and redo Phase 3b.4 and Phase 3e')
+    const reviewText = body.slice(body.indexOf('###### Step build-v'), body.indexOf('##### 4a-post'))
+    expect(reviewText).toContain('作者に理由が見えるよう')
+    const post = body.slice(body.indexOf('##### 4a-post'), body.indexOf('#### Phase 4b'))
+    expect(post).toContain('Body coverage')
+    expect(post).toContain('行に結べない止める指摘は `body` に題・根拠・直し方を書く')
+    expect(body).toContain("MUST/SHOULD among them go in the same review's body")
+  })
+
+  it('anchor triage は重複判定と gate の前に投稿位置を確定し、件数は再分類後に数える', () => {
+    expect(body).toContain('3a → 3b → 3b.4 (anchor triage) → 3b.5 (duplicate filter)')
+    expect(body.indexOf('#### Phase 3b.4')).toBeLessThan(body.indexOf('#### Phase 3b.5'))
+    expect(body.indexOf('#### Phase 3b.5')).toBeLessThan(body.indexOf('#### Phase 3e'))
+    expect(body).not.toContain('ここで確定した件数だけを 3e が読む')
+    expect(body).toContain('件数はここで固定せず')
+    expect(body).toContain('3b.5 の重複判定と作者説明による再分類まで反映した重要度を 3e が読む')
+    expect(body).toContain('3b.5 の duplicate/self-comment handling を終えた後の重要度で数える')
+    expect(body).toContain('4a-build の段階で重要度や件数を変えない')
+    expect(body).toContain('coordination は MUST・SHOULD に数えない')
+  })
+
+  it('削除行と削除ファイルの指摘は LEFT 側で照合して残す', () => {
+    expect(body).toContain('Deleted lines are checked against the pre-change side of the diff')
+    expect(body).toContain('a file missing at the head is not a reason to drop a deletion finding by itself')
+    expect(body).toContain('`LEFT` は差分の変更前側で行番号と識別子を照合する')
+  })
+
+  it('重複判定は差分の同じ側だけで行う', () => {
+    const duplicate = section('#### Phase 3b.5', '#### Phase 3c')
+    expect(duplicate).toContain('Diff side identical')
+    expect(duplicate).toContain('compare `LEFT` findings only with `LEFT` comments')
+    expect(duplicate).toContain('A hit on the opposite side is not a duplicate by itself')
+  })
+
+  it('LEFT の削除指摘には変更後行への suggestion を強制しない', () => {
+    const suggestions = section('###### Step build-i', '###### Step build-ii')
+    expect(suggestions).toContain('contiguous `RIGHT` line range in the post-change file')
+    expect(suggestions).toContain('`LEFT`-only deletion finding')
+    expect(suggestions).toContain('Do not force a suggestion against the shifted post-change line')
+    const reread = section('###### Step build-ii', '###### Step build-iii')
+    expect(reread).toContain('Confirm the suggestion target is a `RIGHT`-side post-change range')
+    expect(reread).toContain('validating a `LEFT`-only deletion finding')
+    const reviewText = section('###### Step build-v', '##### 4a-post')
+    expect(reviewText).toContain('on contiguous `RIGHT` lines carries a `suggestion` block')
+    expect(reviewText).toContain('a `LEFT`-only deletion finding does not force a suggestion')
+    expect(body).toContain('Contiguous concrete fix on `RIGHT` lines → suggestion block')
+  })
+
+  it('Qへ再分類した指摘は MUST・SHOULD の件数に入れない', () => {
+    expect(body).toContain('`[Q]` に変えた指摘は MUST・SHOULD の件数に入れない')
+    expect(body).toContain('再分類を反映した後の重要度')
+    expect(body).toContain('重複で投稿を省くだけの未修正の MUST・SHOULD は残す')
+  })
+
+  it('新規コメントが0件でも MUST か SHOULD があれば review を投稿し、返信は comments[] に入れない', () => {
+    const post = body.slice(body.indexOf('##### 4a-post'), body.indexOf('#### Phase 4b'))
+    expect(post).toContain('新規コメントが0件でも')
+    expect(post).toContain('返信用の API は判定を作らない')
+    expect(post).toContain('`comments[]` には新規コメントだけを入れる')
+    const approve = body.slice(body.indexOf('#### Phase 4b'), body.indexOf('### Phase 4c'))
+    expect(approve).toContain('`comments[]` に入れず')
+  })
+
+  it('.claude 側の写しは SKILL.md と assets も正本と同じ', () => {
+    const files = ['SKILL.md', 'assets/coverage-denominator.sh', 'assets/spec-fetch-coverage.sh']
+    for (const file of files) {
+      expect(readFileSync(`.claude/skills/review-pr/${file}`, 'utf8'), file).toBe(
+        readFileSync(`.agents/skills/review-pr/${file}`, 'utf8'),
+      )
+    }
+  })
+})
