@@ -7,6 +7,14 @@ const SKILL = '.agents/skills/review-pr/SKILL.md'
 // 別の節に旧モードの手順が残ると指示が食い違うので、投稿まわりの約束を機械で突き合わせる。
 describe('review-pr skill の投稿まわりに旧モードが残っていない', () => {
   const body = readFileSync(SKILL, 'utf8')
+  const section = (startMarker: string, endMarker?: string) => {
+    const start = body.indexOf(startMarker)
+    expect(start, `${startMarker} がある`).toBeGreaterThanOrEqual(0)
+    if (!endMarker) return body.slice(start)
+    const end = body.indexOf(endMarker, start + startMarker.length)
+    expect(end, `${endMarker} は ${startMarker} の後ろにある`).toBeGreaterThan(start)
+    return body.slice(start, end)
+  }
 
   it('旧モードの語（READ-ONLY・MODE 宣言・Submit の手番）が無い', () => {
     expect(body).not.toMatch(/READ-ONLY でも/)
@@ -43,7 +51,7 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
   })
 
   it('inline posting の節でも event を COMMENT 固定にしていない', () => {
-    const inline = body.slice(body.indexOf('## Inline posting is mandatory'))
+    const inline = section('## Inline posting is mandatory')
     expect(inline).not.toContain('event=COMMENT')
     expect(inline).not.toContain('`event: COMMENT`')
   })
@@ -55,13 +63,15 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
   })
 
   it('4b の Approve の前に head の再確認（Step 0）を求めている', () => {
-    const start = body.indexOf('#### Phase 4b')
-    const end = body.indexOf('### Phase 4c')
-    expect(start, 'Phase 4b の見出しがある').toBeGreaterThanOrEqual(0)
-    expect(end, 'Phase 4c の見出しがある').toBeGreaterThanOrEqual(0)
-    const approve = body.slice(start, end)
+    const approve = section('#### Phase 4b', '### Phase 4c')
     expect(approve).toContain('Step 0')
     expect(approve).toContain('commit_id')
+  })
+
+  it('APPROVE を使えない時の COMMENT は空 body にしない', () => {
+    const approve = section('#### Phase 4b', '### Phase 4c')
+    expect(approve).toContain('`COMMENT` の body が空になる時は')
+    expect(approve).toContain('Approve として投稿できないため、コメントで確認しました。')
   })
 
   it('4a の投稿は review 全体の body を渡す', () => {
