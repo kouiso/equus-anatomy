@@ -1388,7 +1388,7 @@ For every suggestion block:
 | No catalog code in body | No `(BUG)` / `(CATEGORY-CODE)` appears anywhere in the posted text |
 | No tag in body | No `[MUST]` / `[SHOULD]` / `[SUGGEST]` / `[Q]` / `[IMO]` / `[NITS]` in the posted text |
 | Inline-anchorable | The comment has `path` + `startLine`/`line`; unanchorable findings were dropped |
-| Suggestion present or excused | Contiguous concrete fix → suggestion block; otherwise the body states why not |
+| Suggestion present or excused | Contiguous concrete fix on `RIGHT` lines → suggestion block; otherwise the body states why not. `LEFT`-only deletion findings do not force a suggestion against the post-change file |
 | Hedge present when needed | Every finding under 90% code-confidence carries one own-fallibility sentence |
 | Length limits met | Counted on this exact body (200 / 80 / 3), before posting |
 | No Kansai dialect | All sentences in standard Japanese |

@@ -177,6 +177,7 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     const reviewText = section('###### Step build-v', '##### 4a-post')
     expect(reviewText).toContain('on contiguous `RIGHT` lines carries a `suggestion` block')
     expect(reviewText).toContain('a `LEFT`-only deletion finding does not force a suggestion')
+    expect(body).toContain('Contiguous concrete fix on `RIGHT` lines → suggestion block')
   })
 
   it('Qへ再分類した指摘は MUST・SHOULD の件数に入れない', () => {
