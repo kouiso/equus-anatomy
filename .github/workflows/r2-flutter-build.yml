@@ -30,7 +30,8 @@ on:
     paths: [.github/workflows/r2-flutter-build.yml]
 
 permissions:
-  contents: read
+  # 配布済みの SHA をこのリポジトリの STATE_BRANCH へ書く。r2-gallery 側へ書く権限は使わない
+  contents: write
 
 # 同じ main を二重に配らないよう直列化する
 concurrency:
@@ -41,7 +42,8 @@ env:
   R2G_REF: ${{ inputs.ref || 'main' }}
   # FAD の Firebase project r2-gallery-c0ca / app android:app.r2gallery
   FIREBASE_APP_ID: "1:380147062326:android:5a77ec11925136089c2a97"
-  # 最後に FAD へ配った main の SHA を置く場所。pages-dist は web レーンが毎回作り直すので別枝にする
+  # 最後に FAD へ配った main の SHA はこのリポジトリの別枝へ置く。r2-gallery 側へ書く PAT を使わず、
+  # この workflow の GITHUB_TOKEN だけで記録を完結させる
   STATE_BRANCH: fad-dist-state
 
 jobs:
@@ -52,30 +54,58 @@ jobs:
       - name: Decide whether to build and distribute
         id: plan
         env:
-          PAT: ${{ secrets.R2G_PAT }}
           EVENT: ${{ github.event_name }}
           DISTRIBUTE_INPUT: ${{ inputs.distribute }}
+          STATE_REPO: ${{ github.repository }}
         run: |
-          api() { curl -sf -H "Authorization: Bearer $PAT" "https://api.github.com/repos/kouiso/r2-gallery/$1"; }
-          SOURCE_SHA=$(api "commits/$R2G_REF" | python3 -c "import json,sys; print(json.load(sys.stdin)['sha'])")
-          LAST_SHA=$(api "contents/.source-sha?ref=$STATE_BRANCH" \
-            | python3 -c "import json,sys,base64; print(base64.b64decode(json.load(sys.stdin)['content']).decode().strip())" || echo none)
-          echo "source=$SOURCE_SHA last_distributed=$LAST_SHA event=$EVENT"
+          # GitHub API は PAT なしでは runner 共有 IP の rate limit に乗り、PAT ありでは PAT 自身の
+          # rate limit と失効に左右される。公開 Git と raw だけを読む形にして認証を除去する
+          if printf '%s' "$R2G_REF" | grep -Eq '^[0-9a-fA-F]{40}$'; then
+            SOURCE_SHA="$R2G_REF"
+          else
+            SOURCE_SHA=$(git ls-remote "https://github.com/kouiso/r2-gallery.git" \
+              | awk -v ref="$R2G_REF" '
+                  $2 == "refs/tags/" ref "^{}" { print $1; found=1; exit }
+                  $2 == ref || $2 == "refs/heads/" ref || $2 == "refs/tags/" ref { candidate=$1 }
+                  END { if (!found && candidate != "") print candidate }
+                ')
+          fi
+          if [ -z "$SOURCE_SHA" ]; then
+            echo "r2-gallery の ref を解決できません: $R2G_REF" >&2
+            exit 1
+          fi
+          STATE_LOCATION=none
+          LAST_SHA=$(curl -fsSL "https://raw.githubusercontent.com/$STATE_REPO/$STATE_BRANCH/.source-sha" 2>/dev/null | tr -d '[:space:]' || true)
+          if [ -n "$LAST_SHA" ]; then
+            STATE_LOCATION=current
+          else
+            # 移行前の記録は r2-gallery 側にある。読むだけなら認証は要らない
+            LAST_SHA=$(curl -fsSL "https://raw.githubusercontent.com/kouiso/r2-gallery/$STATE_BRANCH/.source-sha" 2>/dev/null | tr -d '[:space:]' || true)
+            if [ -n "$LAST_SHA" ]; then STATE_LOCATION=legacy; fi
+          fi
+          LAST_SHA=${LAST_SHA:-none}
+          echo "source=$SOURCE_SHA last_distributed=$LAST_SHA state_location=$STATE_LOCATION event=$EVENT"
           BUILD=true; DISTRIBUTE=false
           if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "push" ]; then
             if [ "$SOURCE_SHA" = "$LAST_SHA" ]; then BUILD=false; else DISTRIBUTE=true; fi
           elif [ "$DISTRIBUTE_INPUT" = "true" ] && [ "$R2G_REF" = "main" ]; then
             DISTRIBUTE=true
           fi
+          RECORD_SHA=$SOURCE_SHA
+          if [ "$DISTRIBUTE" != true ] && [ "$STATE_LOCATION" = legacy ]; then
+            RECORD_SHA=$LAST_SHA
+          fi
           {
             echo "source_sha=$SOURCE_SHA"
             echo "build=$BUILD"
             echo "distribute=$DISTRIBUTE"
+            echo "state_location=$STATE_LOCATION"
+            echo "record_sha=$RECORD_SHA"
           } >> "$GITHUB_OUTPUT"
       - if: steps.plan.outputs.build == 'true'
         name: Clone r2-gallery
         run: |
-          git clone "https://x-access-token:${{ secrets.R2G_PAT }}@github.com/kouiso/r2-gallery.git" r2g
+          git clone "https://github.com/kouiso/r2-gallery.git" r2g
           git -C r2g checkout --detach "${{ steps.plan.outputs.source_sha }}"
       # Flutter 版は KMP 版の機能を移し終えるまで配らない（#138 で 57 機能が抜けた）。
       # どちらを配るかは r2-gallery 側の .fad-client で決め、リポを戻せば Flutter に切り替わる
@@ -187,23 +217,28 @@ jobs:
             --release-notes "${{ steps.client.outputs.client }} main@${{ steps.plan.outputs.source_sha }}" \
             --testers "kouiso@ritmo.co.jp" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
       - name: Record distributed source SHA
-        if: success() && steps.plan.outputs.distribute == 'true'
+        if: success() && (steps.plan.outputs.distribute == 'true' || steps.plan.outputs.state_location == 'legacy')
         run: |
-          git clone --depth 1 "https://x-access-token:${{ secrets.R2G_PAT }}@github.com/kouiso/r2-gallery.git" state
+          git clone --depth 1 "https://github.com/${{ github.repository }}.git" state
           cd state
-          git fetch --depth 1 origin "$STATE_BRANCH" && git checkout -B "$STATE_BRANCH" FETCH_HEAD || git checkout --orphan "$STATE_BRANCH"
+          if git fetch --depth 1 origin "$STATE_BRANCH"; then
+            git checkout -B "$STATE_BRANCH" FETCH_HEAD
+          else
+            git checkout --orphan "$STATE_BRANCH"
+          fi
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          echo "${{ steps.plan.outputs.source_sha }}" > .source-sha
+          echo "${{ steps.plan.outputs.record_sha }}" > .source-sha
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
           git add -A
           # 同じ main を手で配り直した時は記録が変わらない。空 commit で落とさず成功扱いにする
           if git diff --cached --quiet; then
-            echo "fad-dist-state は既に main@${{ steps.plan.outputs.source_sha }}"
+            echo "fad-dist-state は既に main@${{ steps.plan.outputs.record_sha }}"
             exit 0
           fi
-          git commit -qm "fad: distributed main@${{ steps.plan.outputs.source_sha }}"
-          git push origin "$STATE_BRANCH"
+          git commit -qm "fad: distributed main@${{ steps.plan.outputs.record_sha }}"
+          # clone 元の設定へ token を残さないよう、push 先だけに付ける
+          git push "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$STATE_BRANCH"
       - name: Flutter web build
         if: success() && inputs.build_web && steps.plan.outputs.build == 'true'
         run: |
