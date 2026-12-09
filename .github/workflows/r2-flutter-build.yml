@@ -64,7 +64,11 @@ jobs:
             SOURCE_SHA="$R2G_REF"
           else
             SOURCE_SHA=$(git ls-remote "https://github.com/kouiso/r2-gallery.git" \
-              | awk -v ref="$R2G_REF" '$2 == ref || $2 == "refs/heads/" ref || $2 == "refs/tags/" ref { print $1; exit }')
+              | awk -v ref="$R2G_REF" '
+                  $2 == "refs/tags/" ref "^{}" { print $1; exit }
+                  $2 == ref || $2 == "refs/heads/" ref || $2 == "refs/tags/" ref { candidate=$1 }
+                  END { if (candidate != "") print candidate }
+                ')
           fi
           if [ -z "$SOURCE_SHA" ]; then
             echo "r2-gallery の ref を解決できません: $R2G_REF" >&2
