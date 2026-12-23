@@ -93,7 +93,8 @@
     "joint-shoulder",
     "joint-elbow",
     "joint-fetlock-fore",
-    "joint-carpus"
+    "joint-carpus",
+    "organ-ureter"
   ],
   "structuralMetadata": [
     {
@@ -972,9 +973,17 @@
         "left",
         "right"
       ]
+    },
+    {
+      "id": "organ-ureter",
+      "layer": "organs",
+      "region": "腹腔",
+      "views": [
+        "rear"
+      ]
     }
   ],
-  "otherStructuresSha256": "753decb982b70e831faeb7be4b55801251c961190af32dd57edc768d443883f7",
+  "otherStructuresSha256": "5a0820cb366e8394847dcbe23e5a50a55710a0c708dd303d9afb028ba30e2665",
   "targets": [
     {
       "id": "bone-carpus",
@@ -1105,6 +1114,6 @@
   "geometrySha256": {
     "src/core/data/regions/front.json": "fac2a7cde5939312a3dadb71e92fe6411ab098cd15e84c813e6f0b5ab0e90620",
     "src/core/data/regions/left.json": "7dd3b77b4c961065a37e7dd5e310ceae21d20c7cb10dd948869a70ed6c5714d5",
-    "src/core/data/regions/rear.json": "e8abec18a6a6d7169d28972d33e7621423ef8050f0b226505a1b3549ffe9297e"
+    "src/core/data/regions/rear.json": "4545cd27aa67c8bcd40153247e2691ee89f9912198156622c04990f227dfb46a"
   }
 }

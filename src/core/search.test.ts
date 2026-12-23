@@ -181,9 +181,15 @@ describe('filterStructures', () => {
     expect(rows.map((s) => s.id)).not.toContain('organ-liver')
   })
 
+  it('尿管は、別名の「輸尿管」とその読みでも見つかる（#215）', () => {
+    for (const query of ['尿管', '輸尿管', 'にょうかん', 'ゆにょうかん']) {
+      expect(filterStructures(STRUCTURES, { query }).map((s) => s.id), query).toContain('organ-ureter')
+    }
+  })
+
   it('向きで絞れる（後面に出ない部位は落ちる）', () => {
     const rows = filterStructures(STRUCTURES, { view: 'rear' })
-    expect(rows.length).toBe(12)
+    expect(rows.length).toBe(13)
     expect(rows.every((s) => s.views.includes('rear'))).toBe(true)
   })
 
