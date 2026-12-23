@@ -89,10 +89,13 @@ describe('filterStructures', () => {
     }
   })
 
-  it('手根関節は馬の世界の呼び名（前膝・腕節）で引ける。「ひざ」は前肢の手根関節に当たり、後肢の膝は出ない', () => {
+  it('手根関節は馬の世界の呼び名（前膝・腕節）で引ける。「ひざ」は前肢の手根関節と後肢の膝関節の両方に当たる', () => {
     const ids = (query: string) => filterStructures(STRUCTURES, { query }).map((s) => s.id)
     expect(ids('まえひざ')).toEqual(['joint-carpus'])
-    expect(ids('ひざ')).toEqual(['joint-carpus'])
+    // 馬の世界の「膝」は前肢の手根を指すこともあるので、手根関節を先に、本当の膝関節も続けて出す
+    expect(ids('ひざ')).toEqual(['joint-carpus', 'joint-stifle'])
+    expect(ids('ひざかんせつ')).toEqual(['joint-stifle'])
+    expect(ids('hizakansetsu')).toEqual(['joint-stifle'])
     expect(ids('わんせつ')).toContain('joint-carpus')
     expect(ids('わんせつ')).toContain('skin-knee')
     expect(ids('手根関節')).toEqual(['joint-carpus'])

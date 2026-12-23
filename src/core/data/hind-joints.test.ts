@@ -32,7 +32,7 @@ const partOf = (id: string) => {
   return { ...p, labelAt: p.labelAt as Point }
 }
 
-/** 2つの線分が交わる（端が触れるだけでも真） */
+/** 2つの線分が交わる（端が触れるだけなら偽） */
 function crosses(a: Point, b: Point, c: Point, d: Point): boolean {
   const side = (p: Point, q: Point, r: Point) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
   return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
@@ -59,7 +59,7 @@ describe('後肢の関節（下書き）', () => {
     expect(y).toBeGreaterThanOrEqual(box.y0)
     expect(y).toBeLessThanOrEqual(box.y1)
     // 図形も奥の肢へ広がらん
-    expect(bbox(p.points).x).toBeGreaterThanOrEqual(1166)
+    expect(bbox(p.points).x).toBeGreaterThanOrEqual(1200)
   })
 
   it.each(NEIGHBOURS)('%s と %s の図形が接する', (a, b) => {
