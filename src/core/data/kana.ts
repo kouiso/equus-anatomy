@@ -97,6 +97,7 @@ export const KANA: Readonly<Record<string, string>> = {
   'joint-elbow': 'ひじかんせつ',
   'joint-fetlock-fore': 'きゅうせつ',
   'joint-carpus': 'しゅこんかんせつ',
+  'organ-ureter': 'にょうかん',
 }
 
 export function kanaOf(id: string): string | undefined {
@@ -139,4 +140,6 @@ const NAME_KANA_ALIASES: Readonly<Record<string, readonly string[]>> = {
   'joint-elbow': ['ちゅうかんせつ'],
   // 馬の世界での呼び名「前膝」「腕節」でも引けるようにする。検索は部分一致なので「ひざ」でもこれに当たる（馬の世界で「膝」は前肢の手根を指すので、それでよい）
   'joint-carpus': ['まえひざ', 'わんせつ'],
+  // 尿管の別名「輸尿管」の読み
+  'organ-ureter': ['ゆにょうかん'],
 }

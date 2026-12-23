@@ -77,7 +77,7 @@ describe('areaHasParts（実データ）', () => {
       GEOMETRY[view].areas.flatMap((area) => LAYERS.filter((layer) => !has(view, area.id, layer)).map((layer) => `${area.id}/${layer}`))
     expect(empty('left')).toEqual(['head/organs', 'neck/organs', 'fore/organs', 'hind/organs', 'tail/muscle', 'tail/organs'])
     expect(empty('front')).toEqual(['head/organs', 'neck/organs', 'trunk/skin', 'trunk/muscle', 'fore/organs'])
-    // 後面の体幹（下書き）は腎臓だけを持つので、皮膚・筋肉・骨格では空
+    // 後面の体幹（下書き）は内臓の部位だけを持つので、皮膚・筋肉・骨格では空
     expect(empty('rear')).toEqual(['hind/organs', 'trunk/skin', 'trunk/muscle', 'trunk/skeleton', 'tail/muscle', 'tail/skeleton', 'tail/organs'])
     // 右側望は左側望の鏡像で、空の組み合わせも同じ 6 件（合計 18/52 には数えん）
     expect(empty('right')).toEqual(empty('left'))

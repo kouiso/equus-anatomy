@@ -6,7 +6,7 @@ import type { Point } from '../src/core/types'
 
 /**
  * 今の向き・層に部位が無い場所は、点も場所一覧も押せない状態で出す（深層筋（図なし）チップと同じ規則）。
- * 後面・内臓は後肢も尾も部位が0件で、体幹（下書き。腎臓と、#215 で足した膀胱）だけが押せる。
+ * 後面・内臓は後肢も尾も部位が0件で、体幹（下書き。腎臓と、#215 で足した膀胱と尿管）だけが押せる。
  * 点の無い所のタップは、部位の無い場所を飛ばして次に小さい部位の有る場所へ落とす（判定 C）。
  */
 const chip = (page: Page, id: string) => page.getByTestId(`chip-${id}`)
@@ -117,7 +117,7 @@ test.describe('部位が無い場所は押せない（390px）', () => {
     await clickCenter(page, 'marker-dot-trunk')
     await page.waitForTimeout(700)
     await expect(page.getByTestId('step-back')).toBeVisible()
-    expect(await shownPartIds(page)).toEqual(['organ-bladder', 'organ-kidney'])
+    expect(await shownPartIds(page)).toEqual(['organ-bladder', 'organ-kidney', 'organ-ureter'])
     await clickCenter(page, 'marker-dot-organ-kidney')
     await expect(page.getByRole('heading', { level: 2 })).toHaveText('腎臓')
 
@@ -125,7 +125,20 @@ test.describe('部位が無い場所は押せない（390px）', () => {
     await openRearOrgans(page)
     await tapImagePoint(page, IN_TRUNK_BAND)
     await expect(page.getByTestId('step-back')).toBeVisible()
-    expect(await shownPartIds(page)).toEqual(['organ-bladder', 'organ-kidney'])
+    expect(await shownPartIds(page)).toEqual(['organ-bladder', 'organ-kidney', 'organ-ureter'])
+  })
+
+  test('後面・内臓: 体幹に寄ると、細い尿管の点を押して尿管が選べ、腎臓と膀胱の点も選べる', async ({ page }) => {
+    // 尿管は細い管で腎臓の点に近い。点を1つずつ押して、隣の点に吸われんことを確かめる（#215）
+    const cases = [['organ-ureter', '尿管'], ['organ-kidney', '腎臓'], ['organ-bladder', '膀胱']] as const
+    for (const [id, name] of cases) {
+      await openRearOrgans(page)
+      await clickCenter(page, 'marker-dot-trunk')
+      await page.waitForTimeout(700)
+      await clickCenter(page, `marker-dot-${id}`)
+      await expect(page.getByRole('heading', { level: 2 })).toHaveText(name)
+      await expect(page.getByTestId(`marker-selected-${id}`)).toBeVisible()
+    }
   })
 
   test('後面・内臓: 全体表示で膀胱そのものを叩くと、体幹が選ばれて膀胱の点まで辿れる', async ({ page }) => {
@@ -138,7 +151,7 @@ test.describe('部位が無い場所は押せない（390px）', () => {
     await openRearOrgans(page)
     await tapImagePoint(page, ON_BLADDER)
     await expect(page.getByTestId('step-back')).toBeVisible()
-    expect(await shownPartIds(page)).toEqual(['organ-bladder', 'organ-kidney'])
+    expect(await shownPartIds(page)).toEqual(['organ-bladder', 'organ-kidney', 'organ-ureter'])
     await clickCenter(page, 'marker-dot-organ-bladder')
     await expect(page.getByRole('heading', { level: 2 })).toHaveText('膀胱')
   })
