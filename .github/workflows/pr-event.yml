@@ -1,0 +1,23 @@
+name: PR Event
+
+# WHY: public repo では pull_request_target が既定で止められる。ここは権限もデータも持たない
+# 「PR が動いた」という合図だけにし、書き込みは workflow_run の relay
+# (writing-format-check / pr-auto-labels) が既定ブランチのコードで行う。
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-event-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  signal:
+    name: PR Event
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Signal
+        run: echo "pull request event received"

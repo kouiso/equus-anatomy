@@ -1,11 +1,12 @@
 name: PR Auto Labels
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: ['PR Event']
+    types: [completed]
 
 concurrency:
-  group: pr-auto-labels-${{ github.event.pull_request.number }}
+  group: pr-auto-labels-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: true
 
 jobs:
@@ -13,7 +14,8 @@ jobs:
     name: PR Auto Labels
     runs-on: ubuntu-latest
     # WHY: draft は途中状態なので付け直し対象から外す。ボット PR は既存の付与機構に任せる。
-    if: "github.event.pull_request.draft == false && !contains(github.actor, '[bot]')"
+    # draft とボット作成の PR は、API で引き直した後に prs-from-run.js が外す。
+    if: "github.event.workflow_run.event == 'pull_request' && !contains(github.event.workflow_run.actor.login, '[bot]')"
     permissions:
       contents: read
       pull-requests: write
@@ -21,9 +23,12 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - name: Checkout code
+      # WHY: このジョブは書き込み権限を持つ。PR のコードを取り出して実行すると権限を奪われるので、
+      # 取り出すのは既定ブランチだけにする。
+      - name: Checkout default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Apply labels (add only, never remove)
@@ -31,37 +36,40 @@ jobs:
         with:
           script: |
             const { labelsFor, resolveLabels } = require('./.github/script/pr-auto-labels.js');
-            const pr = context.payload.pull_request;
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: pr.number,
-              per_page: 100,
-            });
-            const wanted = labelsFor(pr.head.ref, files.map((f) => f.filename));
-            if (!wanted.length) {
-              core.info('no labels matched');
+            const { openPrsFromRun } = require('./.github/script/prs-from-run.js');
+            const { owner, repo } = context.repo;
+            const prs = await openPrsFromRun({ github, owner, repo, run: context.payload.workflow_run });
+            if (!prs.length) {
+              core.info('no open pull request to label');
               return;
             }
-            // WHY: 新規ラベルの作成はオーナーの恒久指示で禁止。repo 既存のものだけを付け、
-            // 存在しないラベルはスキップしてログに残す。
-            const { data: existing } = await github.rest.issues.listLabelsForRepo({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              per_page: 100,
-            });
-            const { apply, skipped } = resolveLabels(wanted, existing.map((l) => l.name));
-            for (const label of skipped) {
-              core.info(`skipped unknown label: ${label}`);
+            for (const pr of prs) {
+              const files = await github.paginate(github.rest.pulls.listFiles, {
+                owner,
+                repo,
+                pull_number: pr.number,
+                per_page: 100,
+              });
+              const wanted = labelsFor(pr.head.ref, files.map((f) => f.filename));
+              if (!wanted.length) {
+                core.info(`#${pr.number}: no labels matched`);
+                continue;
+              }
+              // WHY: 新規ラベルの作成はオーナーの恒久指示で禁止。repo 既存のものだけを付け、
+              // 存在しないラベルはスキップしてログに残す。
+              const { data: existing } = await github.rest.issues.listLabelsForRepo({
+                owner,
+                repo,
+                per_page: 100,
+              });
+              const { apply, skipped } = resolveLabels(wanted, existing.map((l) => l.name));
+              for (const label of skipped) {
+                core.info(`skipped unknown label: ${label}`);
+              }
+              if (!apply.length) {
+                core.info(`#${pr.number}: no existing labels to apply`);
+                continue;
+              }
+              await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: apply });
+              core.info(`#${pr.number} applied: ${apply.join(', ')}`);
             }
-            if (!apply.length) {
-              core.info('no existing labels to apply');
-              return;
-            }
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: pr.number,
-              labels: apply,
-            });
-            core.info(`applied: ${apply.join(', ')}`);
