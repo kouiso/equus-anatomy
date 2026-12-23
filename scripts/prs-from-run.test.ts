@@ -58,7 +58,8 @@ describe('prs-from-run', () => {
   });
 
   it('base 違いの複数 PR をすべて返す', async () => {
-    const { found } = await resolve([pr(), pr({ number: 8 })]);
+    const base = (ref: string) => ({ ref, repo: { full_name: 'acme/app' } });
+    const { found } = await resolve([pr({ base: base('main') }), pr({ number: 8, base: base('release') })]);
     expect(found.map((p) => p.number)).toEqual([7, 8]);
   });
 
