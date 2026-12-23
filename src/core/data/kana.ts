@@ -98,6 +98,10 @@ export const KANA: Readonly<Record<string, string>> = {
   'joint-fetlock-fore': 'きゅうせつ',
   'joint-carpus': 'しゅこんかんせつ',
   'organ-ureter': 'にょうかん',
+  'joint-hip': 'こかんせつ',
+  'joint-stifle': 'しつかんせつ',
+  'joint-hock': 'そっこんかんせつ',
+  'joint-fetlock-hind': 'きゅうせつ',
 }
 
 export function kanaOf(id: string): string | undefined {
@@ -142,4 +146,8 @@ const NAME_KANA_ALIASES: Readonly<Record<string, readonly string[]>> = {
   'joint-carpus': ['まえひざ', 'わんせつ'],
   // 尿管の別名「輸尿管」の読み
   'organ-ureter': ['ゆにょうかん'],
+  // 足根関節の通称「飛節」の読み
+  'joint-hock': ['ひせつ'],
+  // 膝関節の読みは「しつかんせつ」だけにする。検索は部分一致なので「ひざかんせつ」を足すと「ひざ」に当たり、
+  // 「ひざ」は前肢の手根関節（前膝）だけを指すという今の引き方が崩れる
 }

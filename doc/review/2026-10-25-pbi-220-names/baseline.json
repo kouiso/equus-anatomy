@@ -94,7 +94,11 @@
     "joint-elbow",
     "joint-fetlock-fore",
     "joint-carpus",
-    "organ-ureter"
+    "organ-ureter",
+    "joint-hip",
+    "joint-stifle",
+    "joint-hock",
+    "joint-fetlock-hind"
   ],
   "structuralMetadata": [
     {
@@ -981,9 +985,45 @@
       "views": [
         "rear"
       ]
+    },
+    {
+      "id": "joint-hip",
+      "layer": "skeleton",
+      "region": "後肢",
+      "views": [
+        "left",
+        "right"
+      ]
+    },
+    {
+      "id": "joint-stifle",
+      "layer": "skeleton",
+      "region": "後肢",
+      "views": [
+        "left",
+        "right"
+      ]
+    },
+    {
+      "id": "joint-hock",
+      "layer": "skeleton",
+      "region": "後肢",
+      "views": [
+        "left",
+        "right"
+      ]
+    },
+    {
+      "id": "joint-fetlock-hind",
+      "layer": "skeleton",
+      "region": "後肢",
+      "views": [
+        "left",
+        "right"
+      ]
     }
   ],
-  "otherStructuresSha256": "fb1bfb9a2bb79e9ee766f09d6067dc505a96e33eefbbe648a96319940fd329fd",
+  "otherStructuresSha256": "1aac57edb74698e03a1dc8191d1f810f05d2349564f762e617753a8728102689",
   "targets": [
     {
       "id": "bone-carpus",
@@ -1113,7 +1153,7 @@
   ],
   "geometrySha256": {
     "src/core/data/regions/front.json": "fac2a7cde5939312a3dadb71e92fe6411ab098cd15e84c813e6f0b5ab0e90620",
-    "src/core/data/regions/left.json": "b06f013205ca74921e15de4ae7b81f7b0e33535b76683afb0f8bd851375e15e9",
+    "src/core/data/regions/left.json": "462e52424347ef8587846146730233bf3340dfccf6b0a3b5477d944a13af3fb1",
     "src/core/data/regions/rear.json": "4545cd27aa67c8bcd40153247e2691ee89f9912198156622c04990f227dfb46a"
   }
 }

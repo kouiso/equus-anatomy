@@ -98,6 +98,16 @@ describe('filterStructures', () => {
     expect(ids('手根関節')).toEqual(['joint-carpus'])
   })
 
+  it('後肢の関節は読みと通称（飛節）で引ける', () => {
+    const ids = (query: string) => filterStructures(STRUCTURES, { query }).map((s) => s.id)
+    expect(ids('こかんせつ')).toContain('joint-hip')
+    expect(ids('しつかんせつ')).toEqual(['joint-stifle'])
+    expect(ids('そっこんかんせつ')).toEqual(['joint-hock'])
+    expect(ids('ひせつ')).toContain('joint-hock')
+    expect(ids('飛節')).toContain('joint-hock')
+    expect(ids('球節（後肢）')).toEqual(['joint-fetlock-hind'])
+  })
+
   it('総称のローマ字で引ける（#71: hone→骨、ashi→四肢の部位）', () => {
     const hone = filterStructures(STRUCTURES, { query: 'hone' })
     expect(hone.length).toBeGreaterThan(0)
