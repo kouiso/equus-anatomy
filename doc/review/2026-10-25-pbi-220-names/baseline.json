@@ -1023,7 +1023,7 @@
       ]
     }
   ],
-  "otherStructuresSha256": "1aac57edb74698e03a1dc8191d1f810f05d2349564f762e617753a8728102689",
+  "otherStructuresSha256": "97dbbc6265ecf7ca524350dae742d8ebdc040e957cca76926fe5786855f034b4",
   "targets": [
     {
       "id": "bone-carpus",
@@ -1153,7 +1153,7 @@
   ],
   "geometrySha256": {
     "src/core/data/regions/front.json": "fac2a7cde5939312a3dadb71e92fe6411ab098cd15e84c813e6f0b5ab0e90620",
-    "src/core/data/regions/left.json": "462e52424347ef8587846146730233bf3340dfccf6b0a3b5477d944a13af3fb1",
+    "src/core/data/regions/left.json": "0f34b865497e1a49bbfaa843a3bb26be3258867313903745d9acf2ce5e3a3eec",
     "src/core/data/regions/rear.json": "4545cd27aa67c8bcd40153247e2691ee89f9912198156622c04990f227dfb46a"
   }
 }

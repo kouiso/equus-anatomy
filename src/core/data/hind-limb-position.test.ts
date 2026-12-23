@@ -54,3 +54,13 @@ describe('後肢の骨は手前の肢の骨の上にある', () => {
     expect(b.y + b.h).toBeLessThanOrEqual(box.y1)
   })
 })
+
+describe('中手骨の点（左側望）', () => {
+  it('管骨の柱（y934 で x596〜610）の上にあり、副管骨との隙間（x612）に落ちん', () => {
+    const at = GEOMETRY.left.parts.find((p) => p.id === 'bone-cannon')?.labelAt
+    if (!at) throw new Error('bone-cannon の点が無い')
+    expect(at[1]).toBe(934)
+    expect(at[0]).toBeGreaterThanOrEqual(596)
+    expect(at[0]).toBeLessThanOrEqual(610)
+  })
+})
