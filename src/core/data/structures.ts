@@ -1127,7 +1127,7 @@ export const STRUCTURES: readonly Structure[] = [
     nameLa: 'Ureter',
     nameEn: 'Ureter',
     region: '腹腔',
-    summary: '腎臓と膀胱を結ぶ左右一対の管。',
+    summary: '腎臓と膀胱を結ぶ左右一対の管。輸尿管とも呼ぶ。',
     body: '腎盂から膀胱へ尿を運ぶ、左右一対の細い管です。腹膜の後ろを後方へ走って骨盤腔に入り、膀胱の背側から壁を斜めに貫いて開きます。斜めに貫くため、膀胱に尿がたまると壁の中の部分が押されて、尿が逆流しにくくなります。',
     function: '腎臓から膀胱への尿の運搬。',
     views: ['rear'],
