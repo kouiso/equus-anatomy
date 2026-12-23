@@ -97,4 +97,8 @@ export const SUMMARY_EN: Readonly<Record<string, string>> = {
   'joint-fetlock-fore': 'The forelimb joint between the metacarpal bone and the long pastern bone.',
   'joint-carpus': 'The forelimb joint between the radius, the carpal bones and the metacarpal bone; called the "knee" in horses, distinct from the stifle.',
   'organ-ureter': 'Paired tubes that carry urine from the kidneys to the bladder.',
+  'joint-hip': 'The joint between the pelvis and the femur.',
+  'joint-stifle': 'The hind limb joint formed by the femur, the tibia and the patella.',
+  'joint-hock': 'The hind limb joint between the tibia, the tarsal bones and the metatarsal bone.',
+  'joint-fetlock-hind': 'The hind limb joint between the metatarsal bone and the long pastern bone.',
 }
