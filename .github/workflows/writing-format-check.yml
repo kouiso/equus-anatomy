@@ -3,11 +3,13 @@ name: Writing Format Check
 on:
   issues:
     types: [opened, edited]
-  pull_request_target:
-    types: [opened, edited, ready_for_review]
+  workflow_run:
+    workflows: ['PR Event']
+    types: [completed]
 
+# issue と PR (relay) の実行が互いを取り消さないように鍵を分ける。
 concurrency:
-  group: writing-format-${{ github.event.issue.number || github.event.pull_request.number }}
+  group: writing-format-${{ github.event_name == 'issues' && format('issue-{0}', github.event.issue.number) || format('pr-{0}-{1}', github.event.workflow_run.head_repository.id, github.event.workflow_run.head_branch) }}
   cancel-in-progress: true
 
 jobs:
@@ -15,9 +17,10 @@ jobs:
     name: Writing Format Check
     runs-on: ubuntu-latest
     # WHY: 対象は「人が書く issue/PR」。ボット作成と下書き PR は外す (#244)。
+    # 下書きとボット作成の PR は、API で引き直した後に prs-from-run.js が外す。
     if: |
       (github.event_name == 'issues' && !github.event.issue.pull_request && !contains(github.actor, '[bot]')) ||
-      (github.event_name == 'pull_request_target' && github.event.pull_request.draft == false && !contains(github.actor, '[bot]'))
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && !contains(github.event.workflow_run.actor.login, '[bot]'))
     permissions:
       contents: read
       issues: write
@@ -25,62 +28,46 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - name: Checkout code
+      # WHY: このジョブは書き込み権限を持つ。PR のコードを取り出して実行すると権限を奪われるので、
+      # 取り出すのは既定ブランチだけにする。
+      - name: Checkout default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Check body and upsert one marker comment
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          TARGET_BODY: ${{ github.event.issue.body || github.event.pull_request.body }}
-          KIND: ${{ github.event_name == 'pull_request_target' && 'pr' || 'issue' }}
-          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
         with:
           script: |
             const { checkBody } = require('./.github/script/writing-format-check.js');
+            const { openPrsFromRun } = require('./.github/script/prs-from-run.js');
+            const { upsertMarkerComment } = require('./.github/script/upsert-marker-comment.js');
             const MARKER = '<!-- writing-format-check -->';
-            const number = Number(process.env.NUMBER);
-            const result = checkBody(process.env.KIND, process.env.TARGET_BODY || '');
+            const { owner, repo } = context.repo;
 
-            const nextBody = result.ok
-              ? `${MARKER}\n**書き方チェック: OK**`
-              : [
-                  MARKER,
-                  '**書き方チェック: 未記入あり**',
-                  '',
-                  ...result.reasons.map((r) => `- ${r}`),
-                  '',
-                  '欄を足すか内容を書くと、このコメントが同じ場所で更新されます。',
-                ].join('\n');
-
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: number,
-              per_page: 100,
-            });
-            const existing = comments.find(
-              (c) => c.user.type === 'Bot' && c.body && c.body.includes(MARKER),
-            );
-            if (existing) {
-              if (existing.body !== nextBody) {
-                await github.rest.issues.updateComment({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  comment_id: existing.id,
-                  body: nextBody,
-                });
-                core.info(`comment ${existing.id} updated`);
-              } else {
-                core.info('marker comment already up to date');
+            let kind = 'issue';
+            let targets = [context.payload.issue];
+            if (context.eventName === 'workflow_run') {
+              kind = 'pr';
+              targets = await openPrsFromRun({ github, owner, repo, run: context.payload.workflow_run });
+              if (!targets.length) {
+                core.info('no open pull request to check');
+                return;
               }
-            } else {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: number,
-                body: nextBody,
-              });
-              core.info('marker comment created');
+            }
+
+            for (const { number, body } of targets) {
+              const result = checkBody(kind, body || '');
+              const nextBody = result.ok
+                ? `${MARKER}\n**書き方チェック: OK**`
+                : [
+                    MARKER,
+                    '**書き方チェック: 未記入あり**',
+                    '',
+                    ...result.reasons.map((r) => `- ${r}`),
+                    '',
+                    '欄を足すか内容を書くと、このコメントが同じ場所で更新されます。',
+                  ].join('\n');
+              await upsertMarkerComment({ github, core, owner, repo, number, marker: MARKER, body: nextBody });
             }
