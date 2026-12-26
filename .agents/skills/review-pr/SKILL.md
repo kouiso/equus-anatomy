@@ -29,7 +29,7 @@ argument-hint: "<PR番号またはURL>"
 - **公開リポジトリの Devin Review**:
   - 対象: 公開かどうかは `gh repo view <owner/repo> --json visibility --jq .visibility` が `PUBLIC` かで決める。公開なら全 PR で Devin Review（devin-ai-integration の bot）を使う。
   - 起動: Devin Review は PR 作成時に自動で走るとは限らない。今の head（`headRefOid`）にレビューが無ければ、PR の作成者かレビューを回す担当（この skill を呼んだ人）が、この skill の外で別の操作として `/devin review` とコメントして起動する。この skill を実行している間は、起動のコメントはしない。
-  - 書く1行: 今の head で Devin Review が未実施か実行中なら「Devin Review: 今の head <sha> では未実施（または実行中）」と書いて続ける。レビュー本文の結論の行の次に書く（`@devin` の行がある時はその次。Approve の時の文と位置は Phase 4b の手順2に従う）。完了済みなら書かない。
+  - 書く1行: 今の head で Devin Review が未実施か実行中なら「Devin Review: 今の head <sha> では未実施（または実行中）」と書いて続ける。レビュー本文の結論の行の次に書く（Approve の時の文と位置は Phase 4b の手順2に従う）。完了済みなら書かない。
   - マージの前: 公開リポジトリの PR は、今の head（`headRefOid`）で Devin Review が完了していて、その指摘が全部直っているか、返信して resolve されていることを、マージの条件にする（磯貝さん 2026-11-30「公開 PR は Devin Review に全て合格するのを必須要件」）。Devin Review が今の head で未実施・実行中の時はマージしない。CodeRabbit が出ている PR は、その指摘も同じく解決する。
   - 位置づけ: レビュー担当は2つの bot の指摘を入力として読み、判断は自分で書く。2つは補助であって、マージ条件のレビューには数えない（kouiso 2026-11-30「公開リポジトリはDevinReviewをガンガン使ってください」「PublicPRはDevinレビューに全て合格するのを必須要件とします。（無料なので）Coderabbitが出ている場合はcoderabbitの指摘も解決が必要です」）。
 
@@ -978,7 +978,7 @@ Procedure:
    `AGREE`, or R3 ends. Until the loop terminates, Phase 3e MUST NOT take the Approve branch (4b)
    AND MUST NOT post the finding set while a debate round is unfinished. Posting after R1 while any
    verdict is `REFUTED` posts a half-finished debate — run R2 first. If W ≥ 1 after R3, list each as
-   `レビュアー異議あり: <finding-id> <1行>` in the Phase 3d summary and in the first line of the review text;
+   `レビュアー異議あり: <finding-id> <1行>` in the Phase 3d summary and in the review text（位置は Step build-v の1）;
    post the findings that stay uncontested and do not Approve.
 
 Fallback: Codex unavailable (binary absent / auth failure / 429 / cap reached / 600s-bound expiry ×2 on the same round — after the first expiry, retry that round once before declaring unavailable) → run the same rounds on a fresh read-only Claude subagent (model set explicitly) and name it in the summary line. Both unavailable → proceed with the parent's review only, but state the fallback explicitly in the Phase 3d summary, retaining any verdicts/NEW findings already validated from completed rounds. Findings still contested at the moment of fallback count toward `unresolved W` — step 9's Approve block applies to them exactly as if R3 had ended contested. NEVER silently skip 2d.
@@ -1477,7 +1477,7 @@ Detection: a report/summary mentions a PR by number without its title on first m
 返すのはコードブロック1つのレビュー本文と、その外の「調整事項」だけ。ファイルや別ページは作らん。1つのレビューを複数の返事に割らん。
 コードブロックは返事用。GitHub に送る `body` は、1 と、件数（インライン N件・本文 N件）と、「行に結べない指摘」と、ほかの節や決まり（Devin の PR の `@devin` など）で本文に書くと決めた行だけ。インラインにした指摘は、題も `body` に写さない。Approve の時の `body` は Phase 4b の手順2に従う。行に結べない指摘は重さを問わず、作者に理由が見えるよう、この本文の短い「行に結べない指摘」に入れる。それ以外の投稿しない項目（リリース順・どの PR を先に出すか・kouiso の仕様判断の相談・マージ可否）は、コードブロックの外に「調整事項」として書き、GitHub には送らない。
 
-1. 結論1行（Approve するか、コメントを投稿するか）。続けて `owner/repo#N` + PR タイトル + 照合した head SHA。複数 PR の時は PBI ごとに並べる。推奨するマージ順は調整事項に書く。
+1. 結論1行（Approve するか、コメントを投稿するか）。続けて `owner/repo#N` + PR タイトル + 照合した head SHA。複数 PR の時は PBI ごとに並べる。推奨するマージ順は調整事項に書く。本文の先頭の並びは、`@devin`（Devin の PR だけ）→ 結論の行 → `Devin Review:`（未完了の時だけ）→ `レビュアー異議あり:`（1件1行。ある時だけ）→ `owner/repo#N` の行。Phase 3e で Approve の枝に入った時は、Phase 4b の手順2と手順3の並びに従う。
 2. 指摘ごとに、丸番号 + 題、`どうなる`、`どうする`、確信度（コードを読んで言える NN% / 実機込み NN%）、`投稿する文面`。専門語は初めて出た所に括弧で訳す。丸番号は改版でも詰め直さない。
 3. PR ごとのマージ可否（調整事項に書く。コードブロックには入れない）: `はい` / `いいえ`（何が残るか）/ `はい（ただし<PR>のマージが先）`。赤い `reviewDecision`・失敗チェック・古い Approve だけを理由に `いいえ` と書かない（Phase 4c の3手で確かめる）。
 
@@ -1542,12 +1542,12 @@ If SHA matches → proceed.
    未解決 N 件。解決するまでマージしない。
    ```
    1行目は今の head の Devin Review が未実施・実行中・確認不能の時だけ、2行目は Devin Review か CodeRabbit の未解決スレッドが1件以上の時だけ書く。どちらも当てはまらなければ足さない。
-3. **Post**: 先に 4a の Step 0（head の再確認）を行う。head が動いていたら、Step 0 のとおり Phase 2（2d の相互確認を含む）・Phase 3・Phase 3e・4a-build を新しい head の diff でやり直す。新しい Phase 3e が Approve ならこの手順へ戻り、Approve 以外ならその枝へ進む。`POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `event: APPROVE` and `body: <approve_body>`. SUGGEST 以下の指摘のうち新規コメントにするものは、同じ呼び出しの `comments[]` に載せる（形式は 4a-post の Common payload）。ボットの未解決スレッドと重なるものは `comments[]` に入れず、4a-post の返信 API で別に送る。自分の PR など `APPROVE` が使えない時は `COMMENT`。`COMMENT` の body が空になる時は `Approve として投稿できないため、コメントで確認しました。` を入れる。
+3. **Post**: 先に 4a の Step 0（head の再確認）を行う。head が動いていたら、Step 0 のとおり Phase 2（2d の相互確認を含む）・Phase 3・Phase 3e・4a-build を新しい head の diff でやり直す。新しい Phase 3e が Approve ならこの手順へ戻り、Approve 以外ならその枝へ進む。`POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `event: APPROVE` and `body: <approve_body>`. SUGGEST 以下の指摘のうち新規コメントにするものは、同じ呼び出しの `comments[]` に載せる（形式は 4a-post の Common payload）。ボットの未解決スレッドと重なるものは `comments[]` に入れず、4a-post の返信 API で別に送る。自分の PR など `APPROVE` が使えない時は `COMMENT`。この時だけ、画像のすぐ下に結論の行（`must 0 件・should 0 件。自分の PR のため承認は出さない`。自分の PR でない時は、承認を使えない理由）を1行足す。`COMMENT` の body が空になる時は `Approve として投稿できないため、コメントで確認しました。` を入れる。
 4. **Confirm**: 4a-post の Post-post verification を同じように行い、report the PR URL and re-display the body verbatim.
 
 **Prohibited in 4b**:
 - ANY non-image text in the Approve body — kudos, verification summary, follow-up
-  request, `LGTM 🙏`. The body is the image markdown line and nothing else（例外は手順2の、`@devin` の行と件数の行と付ける行が無い指摘と「見落とし N件」の行と公開リポジトリの行だけ）.
+  request, `LGTM 🙏`. The body is the image markdown line and nothing else（例外は手順2の、`@devin` の行と件数の行と付ける行が無い指摘と「見落とし N件」の行と公開リポジトリの行と、手順3の `COMMENT` の時の結論の行だけ）.
   Check it yourself before posting (the hook was removed 2026-11-17).
 
 ### Phase 4c: Merge-readiness by evidence, never by flags
