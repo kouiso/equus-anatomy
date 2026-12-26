@@ -1621,7 +1621,7 @@ After all comments / Approve body are posted:
    `head が <old>→<new> に動いたので <N> 件を貼り直した`. Stop and report only when the new diff no
    longer contains the file at all.
    Approve は `commit_id` で指定した head への承認として残る。動いた後の head は読んでいないので、新しい head の diff を Phase 2（2d の相互確認を含む）から読み直し、その結果を新しい review として投稿する（古い Approve を取り消す操作は、この skill ではしない）。
-2. **Posted-count check**: 4a-post の Post-post verification の式で件数を確かめる。
+2. **Posted-count check**: 4a-post の Post-post verification の式で件数を確かめる。1 で消した物がある時、または新しい review を出した時は、最初の回と新しい review を分けて比べる（消しただけで新しい review が無い時も同じ）。最初の回は、4a-post で不足分を出し直した review も足して1つに数え、「投稿直後に確かめた件数 − 1 で消した件数」と比べる。新しい review は、投稿の前に決めた件数（貼り直すと決めた指摘 + 新しい head で新しく見つけた指摘）と比べ、`PENDING` でない事も確かめる。それぞれ「今のインラインの件数 + `body` だけの件数」と合えばよい。消した件数は「貼り直すと決めた件数（消さずに出し直した分は除く） + 直っていて貼らなかった件数」と合わせる。直っていた指摘は不足に数えず、出し直さない。
 
 Fix any issues immediately (update or delete+recreate).
 
