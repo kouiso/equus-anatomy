@@ -1004,7 +1004,7 @@ posting immediately just repeats the drip that made round 2 necessary.
 
 State the split in the Phase 3d hand-off: `round: N / new-code M件 / round-1-miss K件`. When K ≥ 1,
 say in the first line that the previous round missed them. Do not present a drip as thoroughness.
-前の回に自分が投稿した指摘と、ほかの人や bot がもう書いた指摘は見落としではない。この2つのラベルを付けず、Phase 3b.5・3c・3e の扱いに従う（まだ直っていない MUST・SHOULD は 3e の件数に残す）。前の回に本文だけで出した指摘のうち、差分の行に付けられるのに行のスレッドが無い物が残っていれば、重さを問わずインラインで付け直し、今回新しく出す指摘に数える。
+前の回に自分が投稿した指摘と、ほかの人や bot がもう書いた指摘は見落としではない。この2つのラベルを付けず、Phase 3b.5・3c・3e の扱いに従う（まだ直っていない MUST・SHOULD は 3e の件数に残す）。前の回に自分が本文だけで出した指摘のうち、今の head でまだ直っておらず、差分の行に付けられるのに行のスレッドが無い物は、重さを問わずインラインで付け直し、今回新しく出す指摘に数える。
 round-1-miss で投稿するのは MUST だけにし、review の `body` に「見落とし N件」（投稿する MUST の数）と書く。MUST でない物は返事にだけ書き、Phase 3e の件数にも本文の件数にも数えない。
 この2つのラベルは差分の行への指摘だけに付ける。行が無い指摘（PR の本文・タイトル・紐づけ・証跡など）は今の状態への指摘なので、いつ気付いても投稿し、Phase 3e の件数にも本文の件数にも入れる。
 
@@ -1508,7 +1508,7 @@ If SHA matches → proceed.
 **Step 2 — Post.**
 - Common payload（4a と 4b の両方でこの形を使う）: `comments[]` には新規コメントだけを入れる。各要素は `path`・`line`・`side`・`body`。`side` は差分から行番号と一緒に求め、追加行と変更後に残る文脈行は `RIGHT`、削除行は `LEFT` にする。suggestion や指摘が複数行にわたる時は `start_line`・`start_side` も付け、`line`・`side` は範囲の終了行とその側、`start_line`・`start_side` は開始行とその側にする（`line` だけだと終了行の1行だけが対象になる）。1行だけなら `start_line` は付けない。削除行を `RIGHT` にしてはいけない。範囲が削除行と追加行にまたがって1組の側で表せない時は、指摘を分ける。既存のボットのスレッドへの返信は `comments[]` に入れず、下の返信 API で別に送る。
 - Body coverage: 行に結べない指摘は `body` に題・根拠・直し方を書く。`comments[]` が空でも、作者にはこの body で修正理由が届く。既存のボットのスレッドに根拠がある時は、そのスレッドへの返信でも同じ根拠を補う。
-- New threads: one `POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `body`（Step build-v で決めた物だけ）, `event`, `comments[]` (Common payload). `event` は MUST か SHOULD があれば `REQUEST_CHANGES`、無ければ `COMMENT`。自分の PR など `REQUEST_CHANGES` が使えない時は `COMMENT`。`event` を必ず付けて、pending にしない。新規コメントが0件でも（残りが全部返信か重複除外でも）、MUST か SHOULD があれば `comments[]` を空にして `body` と `event` 付きで投稿する。返信用の API は判定を作らないので、返信だけで終えない。
+- New threads: one `POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `body`（Step build-v で決めた物だけ）, `event`, `comments[]` (Common payload). `event` は MUST か SHOULD があれば `REQUEST_CHANGES`、無ければ `COMMENT`。自分の PR など `REQUEST_CHANGES` が使えない時は `COMMENT`。`event` を必ず付けて、pending にしない。新規コメントが0件でも（残りが全部返信か重複除外でも）、MUST か SHOULD があれば `comments[]` を空にして `body` と `event` 付きで投稿する。重複で投稿を省いた分・投稿済みの分・返信に回した分の MUST・SHOULD が1件以上あれば、新規コメントの有無に関わらず、`body` に `must N 件・should N 件（既存スレッドと重複: <thread URL>）` と書く。返信用の API は判定を作らないので、返信だけで終えない。
 - Reply to an existing bot thread (from Phase 3b.5): REST `POST /repos/<O>/<R>/pulls/<N>/comments/<COMMENT_ID>/replies` with `@<author>` mention.
 
 **Step 3 — Report.** `投稿済み: [<TAG>] <1 行 title> — <thread URL>` を1件ずつ。最後に件数と `投稿済み一覧:` の番号付き本文。
