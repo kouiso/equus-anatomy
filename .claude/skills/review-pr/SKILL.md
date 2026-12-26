@@ -1190,7 +1190,7 @@ Cross-review @<headRefOid-short> (<codex|claude-subagent>): R<n> / agree X / ref
 
 #### Phase 3e — Gate ② (posting / Approve decision)
 
-Mechanical branch on counts (no AI judgment). 件数は 3b.4 の anchor triage と 3b.5 の duplicate/self-comment handling を終えた後の重要度で数える（`[Q]` へ変えた指摘と coordination は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD と、前の回の review の本文にだけ書いてまだ直っていない MUST・SHOULD（2e）は残す）:
+Mechanical branch on counts (no AI judgment). 件数は 3b.4 の anchor triage と 3b.5 の duplicate/self-comment handling を終えた後の重要度で数える（`[Q]` へ変えた指摘と coordination は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD は残す。前の回の review の本文にだけ書いてまだ直っていない MUST・SHOULD も残す（2e））:
 
 | Condition | Branch |
 | --- | --- |
