@@ -128,17 +128,25 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(post).not.toContain('`side: RIGHT`・`body`')
   })
 
-  it('行に結べない止める指摘は GitHub の review 本文に理由を書く', () => {
+  it('行に結べない指摘は、重さを問わず GitHub の review 本文に理由を書く', () => {
     const build = body.slice(body.indexOf('###### Step build-h'), body.indexOf('###### Step build-i'))
-    expect(build).toContain('行に結べない止める指摘')
-    expect(build).toContain('unanchored finding counted as MUST/SHOULD is absent from the GitHub review body')
+    expect(build).toContain('行に結べない指摘')
+    expect(build).toContain('unanchored finding on this diff is absent from the GitHub review body')
     expect(build).toContain('stop and redo Phase 3b.4 and Phase 3e')
     const reviewText = body.slice(body.indexOf('###### Step build-v'), body.indexOf('##### 4a-post'))
     expect(reviewText).toContain('作者に理由が見えるよう')
     const post = body.slice(body.indexOf('##### 4a-post'), body.indexOf('#### Phase 4b'))
     expect(post).toContain('Body coverage')
-    expect(post).toContain('行に結べない止める指摘は `body` に題・根拠・直し方を書く')
-    expect(body).toContain("MUST/SHOULD among them go in the same review's body")
+    expect(post).toContain('行に結べない指摘は `body` に題・根拠・直し方を書く')
+    expect(body).toContain("They go in the same review's body whatever their severity")
+  })
+
+  it('インラインにした指摘は review 本文に写さず、投稿後に件数を読み戻す', () => {
+    const reviewText = section('###### Step build-v', '##### 4a-post')
+    expect(reviewText).toContain('インラインにした指摘は、題も `body` に写さない')
+    const post = section('##### 4a-post', '#### Phase 4b')
+    expect(post).not.toContain('コードブロックの中身そのまま')
+    expect(post).toContain('今回新しく出す指摘の件数 = インラインの件数')
   })
 
   it('anchor triage は重複判定と gate の前に投稿位置を確定し、件数は再分類後に数える', () => {
