@@ -146,7 +146,8 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(reviewText).toContain('インラインにした指摘は、題も `body` に写さない')
     const post = section('##### 4a-post', '#### Phase 4b')
     expect(post).not.toContain('コードブロックの中身そのまま')
-    expect(post).toContain('今回新しく出す指摘の件数 = インラインの件数')
+    expect(post).toMatch(/今回新しく出す指摘の件数 = インラインの件数（[^）]*）\+ `body` だけの件数/)
+    expect(post).toContain('`gh api --paginate` で全ページ')
   })
 
   it('anchor triage は重複判定と gate の前に投稿位置を確定し、件数は再分類後に数える', () => {
