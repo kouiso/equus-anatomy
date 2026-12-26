@@ -29,7 +29,7 @@ argument-hint: "<PR番号またはURL>"
 - **公開リポジトリの Devin Review**:
   - 対象: 公開かどうかは `gh repo view <owner/repo> --json visibility --jq .visibility` が `PUBLIC` かで決める。公開なら全 PR で Devin Review（devin-ai-integration の bot）を使う。
   - 起動: Devin Review は PR 作成時に自動で走るとは限らない。今の head（`headRefOid`）にレビューが無ければ、PR の作成者かレビューを回す担当（この skill を呼んだ人）が、この skill の外で別の操作として `/devin review` とコメントして起動する。この skill を実行している間は、起動のコメントはしない。
-  - 書く1行: 今の head で Devin Review が未実施か実行中なら「Devin Review: 今の head <sha> では未実施（または実行中）」と書いて続ける。レビュー本文の1行目に書く。完了済みなら書かない。
+  - 書く1行: 今の head で Devin Review が未実施か実行中なら「Devin Review: 今の head <sha> では未実施（または実行中）」と書いて続ける。レビュー本文の1行目に書く（`@devin` の行がある時はその次。Approve の時の文と位置は Phase 4b の手順2に従う）。完了済みなら書かない。
   - マージの前: 公開リポジトリの PR は、今の head（`headRefOid`）で Devin Review が完了していて、その指摘が全部直っているか、返信して resolve されていることを、マージの条件にする（磯貝さん 2026-11-30「公開 PR は Devin Review に全て合格するのを必須要件」）。Devin Review が今の head で未実施・実行中の時はマージしない。CodeRabbit が出ている PR は、その指摘も同じく解決する。
   - 位置づけ: レビュー担当は2つの bot の指摘を入力として読み、判断は自分で書く。2つは補助であって、マージ条件のレビューには数えない（kouiso 2026-11-30「公開リポジトリはDevinReviewをガンガン使ってください」「PublicPRはDevinレビューに全て合格するのを必須要件とします。（無料なので）Coderabbitが出ている場合はcoderabbitの指摘も解決が必要です」）。
 
@@ -1522,7 +1522,7 @@ If SHA matches → proceed.
 1. **LGTM image fetch** (2-tier fallback):
    - Tier 1: `WebFetch(url="https://lgtmeow.com/", prompt="Extract one LGTM cat image URL in the form https://lgtm-images.lgtmeow.com/<date>/<uuid>.webp. Return only the URL, nothing else.")`
    - Tier 2: if Tier 1 returns no URL or returns prose instead, use `Bash`: `curl -sL https://lgtmeow.com/ | grep -oE 'https://lgtm-images\.lgtmeow\.com/[^"'\'']+\.(webp|png|jpg|gif)' | head -1`
-   - If both fail, Approve without the image（本文は手順2の `@devin` の行と件数の行と付ける行が無い指摘と「見落とし N件」の行だけ。どれも無ければ空）.
+   - If both fail, Approve without the image（本文は手順2の `@devin` の行と件数の行と付ける行が無い指摘と「見落とし N件」の行と公開リポジトリの行だけ。どれも無ければ空）.
 
    Retry once on transient failure per tier.
 2. **Approve body construction — image only, zero prose**:
@@ -1535,12 +1535,19 @@ If SHA matches → proceed.
    never in an Approve body.
    例外は、SUGGEST 以下の指摘を今回新しく出す時だけ。画像の下に「インライン N件・本文 N件」の1行を足し、付ける行が無い指摘はその下に1件2行までで足す（Step build-h）。今回新しく出す指摘が1件も無ければ（既存スレッドへの返信だけの時も）、件数の行は書かない。2e の見落としがある時は「見落とし N件」の1行も足す。
    Devin の PR の時は、本文の先頭に `@devin` の行も書く。
+
+   もう1つの例外は公開リポジトリ。Phase 3e のとおり、画像の行の後に次の行を足す（件数は投稿の直前に取り直す）。
+   ```markdown
+   Devin Review: 今の head <sha> では未完了。完了するまでマージしない。
+   未解決 N 件。解決するまでマージしない。
+   ```
+   1行目は今の head の Devin Review が未実施・実行中・確認不能の時だけ、2行目は Devin Review か CodeRabbit の未解決スレッドが1件以上の時だけ書く。どちらも当てはまらなければ足さない。
 3. **Post**: 先に 4a の Step 0（head の再確認）を行う。head が動いていたら、Step 0 のとおり Phase 2（2d の相互確認を含む）・Phase 3・Phase 3e・4a-build を新しい head の diff でやり直す。新しい Phase 3e が Approve ならこの手順へ戻り、Approve 以外ならその枝へ進む。`POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `event: APPROVE` and `body: <approve_body>`. SUGGEST 以下の指摘のうち新規コメントにするものは、同じ呼び出しの `comments[]` に載せる（形式は 4a-post の Common payload）。ボットの未解決スレッドと重なるものは `comments[]` に入れず、4a-post の返信 API で別に送る。自分の PR など `APPROVE` が使えない時は `COMMENT`。`COMMENT` の body が空になる時は `Approve として投稿できないため、コメントで確認しました。` を入れる。
 4. **Confirm**: 4a-post の Post-post verification を同じように行い、report the PR URL and re-display the body verbatim.
 
 **Prohibited in 4b**:
 - ANY non-image text in the Approve body — kudos, verification summary, follow-up
-  request, `LGTM 🙏`. The body is the image markdown line and nothing else（例外は手順2の、`@devin` の行と件数の行と付ける行が無い指摘と「見落とし N件」の行だけ）.
+  request, `LGTM 🙏`. The body is the image markdown line and nothing else（例外は手順2の、`@devin` の行と件数の行と付ける行が無い指摘と「見落とし N件」の行と公開リポジトリの行だけ）.
   Check it yourself before posting (the hook was removed 2026-11-17).
 
 ### Phase 4c: Merge-readiness by evidence, never by flags
