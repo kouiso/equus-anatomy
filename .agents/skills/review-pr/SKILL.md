@@ -979,7 +979,9 @@ Procedure:
    AND MUST NOT post the finding set while a debate round is unfinished. Posting after R1 while any
    verdict is `REFUTED` posts a half-finished debate — run R2 first. If W ≥ 1 after R3, list each as
    `レビュアー異議あり: <finding-id> <1行>` in the Phase 3d summary and in the review text（位置は Step build-v の1）;
-   post the findings that stay uncontested and do not Approve.
+   post every finding, contested ones included, and do not Approve. 異議が残った指摘も落とさない。行に付けられる物は
+   インラインで、無い物は本文に投稿し、文の最後に「別のレビュアーの異議: <1行>」を書く。重さと件数は、
+   ほかの指摘と同じに数える（異議のある MUST も Phase 3e の MUST に入れる）。
 
 Fallback: Codex unavailable (binary absent / auth failure / 429 / cap reached / 600s-bound expiry ×2 on the same round — after the first expiry, retry that round once before declaring unavailable) → run the same rounds on a fresh read-only Claude subagent (model set explicitly) and name it in the summary line. Both unavailable → proceed with the parent's review only, but state the fallback explicitly in the Phase 3d summary, retaining any verdicts/NEW findings already validated from completed rounds. Findings still contested at the moment of fallback count toward `unresolved W` — step 9's Approve block applies to them exactly as if R3 had ended contested. NEVER silently skip 2d.
 
@@ -1201,7 +1203,7 @@ Mechanical branch on counts (no AI judgment). 件数は 3b.4 の anchor triage �
 | `[MUST] = 0` AND `[SHOULD] = 0` AND cross-review unresolved W = 0 | Phase 4b (Approve). SUGGEST 以下が残っていれば、同じ review の `comments[]` に載せる。UI が未確認なら下の規則で Approve しない |
 | `[MUST] = 0` AND `[SHOULD] = 0` AND cross-review unresolved W ≥ 1 | Approve しない。残った指摘は Phase 4a（`event: COMMENT`）で投稿し、未解決の異議はレビュー本文に書く（2d step 9） |
 
-公開リポジトリでは、Approve の review 本文に（書き方は Phase 4b の手順2）、head を問わない Devin Review と CodeRabbit の未解決スレッド数を書く。W = 0 は「2d の異議が無い」という意味だけで、「bot の指摘が解決済み」という意味ではない。未解決が1件以上なら「未解決 N 件。解決するまでマージしない」と添える。今の head で Devin Review が未実施・実行中なら、未解決が0件でも、その旨を添えて完了するまでマージしないと書く。
+公開リポジトリでは、Approve の review 本文に（書き方は Phase 4b の手順2）、head を問わない Devin Review と CodeRabbit の未解決スレッドが残る時は、その数を書く。W = 0 は「2d の異議が無い」という意味だけで、「bot の指摘が解決済み」という意味ではない。未解決が1件以上なら「未解決 N 件。解決するまでマージしない」と添える。今の head で Devin Review が未実施・実行中なら、未解決が0件でも、その旨を添えて完了するまでマージしないと書く。
 
 **UI unseen = Approve しない。** WHEN the diff touches anything rendered (component, style,
 copy, layout) AND the changed screen has not been looked at on a device / dev env at this head
@@ -1517,7 +1519,7 @@ If SHA matches → proceed.
 
 **Step 3 — Report.** `投稿済み: [<TAG>] <1 行 title> — <thread URL>` を1件ずつ。最後に件数と `投稿済み一覧:` の番号付き本文。
 
-**Post-post verification**: 投稿した review を id で読み戻し、`state` が `PENDING` でない事と、「今回新しく出す指摘の件数 = インラインの件数（`GET /pulls/<N>/reviews/<REVIEW_ID>/comments?per_page=100` を `gh api --paginate` で全ページ取る）+ `body` だけの件数」になる事を確かめる。1つの指摘を別々のコメントで付けた時はコメントの数で数え（行の範囲に付けた1件は1件）、既存スレッドへの返信と前の review から残る指摘（ほかの人や bot が本文だけに書いた、行が無い分も。2e でインラインに付けた物は数える）は数えない（Phase 3c で新しく出し直した物は数える）。足りない分は1つの review にまとめて `event: COMMENT` で出し直す（最初の判定は残る）。出し直した時は、両方の review の件数を足して比べる。`PENDING` なら `POST /pulls/<N>/reviews/<REVIEW_ID>/events` に `event` を渡して submit する。
+**Post-post verification**: 投稿した review を id で読み戻し、`state` が `PENDING` でない事と、「今回新しく出す指摘の件数 = インラインの件数（`GET /pulls/<N>/reviews/<REVIEW_ID>/comments?per_page=100` を `gh api --paginate` で全ページ取る）+ `body` だけの件数」になる事を確かめる。1つの指摘を別々のコメントで付けた時はコメントの数で数え（行の範囲に付けた1件は1件）、既存スレッドへの返信と前の review から残る指摘（ほかの人や bot が本文だけに書いた、行が無い分も。2e でインラインに付けた物は数える）は数えない（Phase 3c で新しく出し直した物は数える）。足りない分は1つの review にまとめて `event: COMMENT` で出し直す（最初の判定は残る。`commit_id` は最初の review と同じにする）。出し直した時は、両方の review の件数を足して比べる。`PENDING` なら `POST /pulls/<N>/reviews/<REVIEW_ID>/events` に `event` を渡して submit する。
 
 #### Phase 4b — Approve sub-flow (when Phase 3e takes the Approve branch)
 
