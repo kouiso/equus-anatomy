@@ -1005,10 +1005,10 @@ posting immediately just repeats the drip that made round 2 necessary.
 
 State the split in the Phase 3d hand-off: `round: N / new-code M件 / round-1-miss K件`. When K ≥ 1,
 say in the first line that the previous round missed them. Do not present a drip as thoroughness.
-前の回に自分が投稿した指摘と、ほかの人や bot がもう書いた指摘は見落としではない。この2つのラベルを付けず、Phase 3b.5・3c・3e の扱いに従う（まだ直っていない MUST・SHOULD は 3e の件数に残す）。前の回に自分が本文だけで出した指摘のうち、今の head でまだ直っておらず、差分の行に付けられるのに行のスレッドが無い物は、重さを問わずインラインで付け直し、今回新しく出す指摘に数える。
+前の回に自分が投稿した指摘と、ほかの人や bot がもう書いた指摘は見落としではない。この2つのラベルを付けず、Phase 3b.5・3c・3e の扱いに従う（まだ直っていない MUST・SHOULD は 3e の件数に残す）。前の review の本文だけに書いてある指摘（自分の分も、ほかの人や bot の分も。自分の1回目のレビューでも行う）のうち、今の head でまだ当てはまり、差分の行に付けられるのに行のスレッドが無い物は、重さを問わずインラインで付け、今回新しく出す指摘に1回だけ数える。
 round-1-miss も重さを問わず、今回の1つの review の `comments[]` にインラインで入れ、Phase 3e の件数にも数える。review の `body` に「見落とし N件」（round-1-miss の合計）と書く。
 この2つのラベルは差分の行への指摘だけに付ける。行が無い指摘（PR の本文・タイトル・紐づけ・証跡など）は今の状態への指摘なので、いつ気付いても投稿し、Phase 3e の件数にも本文の件数にも入れる。
-ただし、前の回に自分が review の本文に書いた指摘（行が無い物）は、新しい指摘として書き直さない。前の本文は `gh api --paginate repos/<O>/<R>/pulls/<N>/reviews` で読む。まだ直っていない MUST・SHOULD は Phase 3e の件数に残し、今回の `body` に題と前の review の URL を1行で書く（今回新しく出す件数には入れない）。
+ただし、前の review の本文だけに書いてある、行が無い指摘は、書いたのが自分でもほかの人や bot でも、新しい指摘として書き直さない（3b.5 はファイルと行で照らすので、ここは中身が同じかで照らす。自分の1回目のレビューでも行う）。前の本文は `gh api --paginate repos/<O>/<R>/pulls/<N>/reviews` で読む。今の head でまだ当てはまると確かめた MUST・SHOULD は Phase 3e の件数に残し、今回の `body` に題と前の review の URL を1行で書く（今回新しく出す件数には入れない）。
 
 ### Phase 3: Classification, Filtering, Summary
 
@@ -1128,6 +1128,8 @@ Compare each finding against all existing review comments fetched in Phase 1. Fo
 
 A hit on the opposite side is not a duplicate by itself. If the topic text is the same, keep the finding and annotate `重複候補あり: <reviewer> #thread`; the AI decides in Phase 4.
 
+前の review の本文だけに書いてある指摘（行のスレッドが無い物）は、下の表に当てない。差分の行に付けられる物は、書いたのが自分でもほかの人や bot でも、drop も返信も残置もせず、今回新しく出す指摘としてインラインで付け、1回だけ数える。行が無い物は中身で照らし、同じなら書き直さず、2e の最後の段落のとおりに扱う（Phase 3e では「前の review の本文だけに書いてある、行が無い分」として1回だけ数え、drop した分には入れない）。どちらも自分の1回目のレビューでも行う。
+
 **Action map**:
 
 | Existing comment source | Action |
@@ -1190,7 +1192,7 @@ Cross-review @<headRefOid-short> (<codex|claude-subagent>): R<n> / agree X / ref
 
 #### Phase 3e — Gate ② (posting / Approve decision)
 
-Mechanical branch on counts (no AI judgment). 件数は 3b.4 の anchor triage と 3b.5 の duplicate/self-comment handling を終えた後の重要度で数える（`[Q]` へ変えた指摘と coordination は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD は残す。前の回の review の本文にだけ書いてまだ直っていない MUST・SHOULD も残す（2e））:
+Mechanical branch on counts (no AI judgment). 件数は 3b.4 の anchor triage と 3b.5 の duplicate/self-comment handling を終えた後の重要度で数える（`[Q]` へ変えた指摘と coordination は MUST・SHOULD に数えない。重複で投稿を省くだけの未修正の MUST・SHOULD は残す。前の review の本文だけに書いてある、行が無い指摘で、今の head でまだ当てはまると確かめた MUST・SHOULD も残す（ほかの人や bot が書いた分も。2e））:
 
 | Condition | Branch |
 | --- | --- |
@@ -1283,7 +1285,7 @@ Before writing prose, read the Phase 3b.4 result: file, start/end line, side, an
 Exception: a single PR-level comment is allowed when kouiso explicitly asks for one this round.
 
 Detection: a posted inline comment has no `path` + `startLine`/`line` = VIOLATION.
-Detection: an unanchored finding on this diff is absent from the GitHub review body = VIOLATION（前の回の本文にもう書いた指摘は除く。そのうちまだ直っていない MUST・SHOULD は、2e のとおり題と URL の1行を書く。SUGGEST 以下は書かない）.
+Detection: an unanchored finding on this diff is absent from the GitHub review body = VIOLATION（前の review の本文にもう書いてある指摘は、ほかの人や bot が書いた分も除く。そのうちまだ直っていない MUST・SHOULD は、2e のとおり題と URL の1行を書く。SUGGEST 以下は書かない）.
 Detection: a finding about release order, ship sequence, or kouiso's spec choice appears in posted text
   (inline or review body) without kouiso asking for it this round = VIOLATION.
 Detection: a body contains `相談させてください` / `別PRで先に入れるか` / `〜は出せない前提` = VIOLATION
@@ -1510,12 +1512,12 @@ If SHA matches → proceed.
 **Step 2 — Post.**
 - Common payload（4a と 4b の両方でこの形を使う）: `comments[]` には新規コメントだけを入れる。各要素は `path`・`line`・`side`・`body`。`side` は差分から行番号と一緒に求め、追加行と変更後に残る文脈行は `RIGHT`、削除行は `LEFT` にする。suggestion や指摘が複数行にわたる時は `start_line`・`start_side` も付け、`line`・`side` は範囲の終了行とその側、`start_line`・`start_side` は開始行とその側にする（`line` だけだと終了行の1行だけが対象になる）。1行だけなら `start_line` は付けない。削除行を `RIGHT` にしてはいけない。範囲が削除行と追加行にまたがって1組の側で表せない時は、指摘を分ける。既存のボットのスレッドへの返信は `comments[]` に入れず、下の返信 API で別に送る。
 - Body coverage: 行に結べない指摘は `body` に題・根拠・直し方を書く。`comments[]` が空でも、作者にはこの body で修正理由が届く。既存のボットのスレッドに根拠がある時は、そのスレッドへの返信でも同じ根拠を補う。
-- New threads: one `POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `body`（Step build-v で決めた物だけ）, `event`, `comments[]` (Common payload). `event` は MUST か SHOULD があれば `REQUEST_CHANGES`、無ければ `COMMENT`。自分の PR など `REQUEST_CHANGES` が使えない時は `COMMENT`。`event` を必ず付けて、pending にしない。新規コメントが0件でも（残りが全部返信か重複除外でも）、MUST か SHOULD があれば `comments[]` を空にして `body` と `event` 付きで投稿する。重複で投稿を省いた分・投稿済みの分・返信に回した分の MUST・SHOULD が1件以上あれば、新規コメントの有無に関わらず、`body` に `must N 件・should N 件（既存スレッドと重複: <thread URL>）` と書く。前の回の review の本文にだけ書いた分はこの N に入れず、2e の1行（題と前の review の URL）で書く。返信用の API は判定を作らないので、返信だけで終えない。
+- New threads: one `POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `body`（Step build-v で決めた物だけ）, `event`, `comments[]` (Common payload). `event` は MUST か SHOULD があれば `REQUEST_CHANGES`、無ければ `COMMENT`。自分の PR など `REQUEST_CHANGES` が使えない時は `COMMENT`。`event` を必ず付けて、pending にしない。新規コメントが0件でも（残りが全部返信か重複除外でも）、MUST か SHOULD があれば `comments[]` を空にして `body` と `event` 付きで投稿する。重複で投稿を省いた分・投稿済みの分・返信に回した分の MUST・SHOULD が1件以上あれば、新規コメントの有無に関わらず、`body` に `must N 件・should N 件（既存スレッドと重複: <thread URL>）` と書く。前の review の本文だけに書いてある、行が無い分はこの N に入れず、2e の1行（題と前の review の URL）で書く。返信用の API は判定を作らないので、返信だけで終えない。
 - Reply to an existing bot thread (from Phase 3b.5): REST `POST /repos/<O>/<R>/pulls/<N>/comments/<COMMENT_ID>/replies` with `@<author>` mention.
 
 **Step 3 — Report.** `投稿済み: [<TAG>] <1 行 title> — <thread URL>` を1件ずつ。最後に件数と `投稿済み一覧:` の番号付き本文。
 
-**Post-post verification**: 投稿した review を id で読み戻し、`state` が `PENDING` でない事と、「今回新しく出す指摘の件数 = インラインの件数（`GET /pulls/<N>/reviews/<REVIEW_ID>/comments?per_page=100` を `gh api --paginate` で全ページ取る）+ `body` だけの件数」になる事を確かめる。1つの指摘を別々のコメントで付けた時はコメントの数で数え（行の範囲に付けた1件は1件）、既存スレッドへの返信と前の回から残る指摘は数えない（Phase 3c で新しく出し直した物は数える）。足りない分は1つの review にまとめて `event: COMMENT` で出し直す（最初の判定は残る）。出し直した時は、両方の review の件数を足して比べる。`PENDING` なら `POST /pulls/<N>/reviews/<REVIEW_ID>/events` に `event` を渡して submit する。
+**Post-post verification**: 投稿した review を id で読み戻し、`state` が `PENDING` でない事と、「今回新しく出す指摘の件数 = インラインの件数（`GET /pulls/<N>/reviews/<REVIEW_ID>/comments?per_page=100` を `gh api --paginate` で全ページ取る）+ `body` だけの件数」になる事を確かめる。1つの指摘を別々のコメントで付けた時はコメントの数で数え（行の範囲に付けた1件は1件）、既存スレッドへの返信と前の review から残る指摘（ほかの人や bot が本文だけに書いた、行が無い分も。2e でインラインに付けた物は数える）は数えない（Phase 3c で新しく出し直した物は数える）。足りない分は1つの review にまとめて `event: COMMENT` で出し直す（最初の判定は残る）。出し直した時は、両方の review の件数を足して比べる。`PENDING` なら `POST /pulls/<N>/reviews/<REVIEW_ID>/events` に `event` を渡して submit する。
 
 #### Phase 4b — Approve sub-flow (when Phase 3e takes the Approve branch)
 
