@@ -3,8 +3,11 @@ name: r2-flutter-build
 # r2-gallery Flutter クライアントの外部配布用ビルドレーン。
 # r2-apk-build.yml と同じ構造: private リポの課金回避のため public のこのリポから
 # clone+build して artifact を生む。
-# r2-web-deploy と同じく cron で r2-gallery main の SHA を見て、変わっていれば
-# APK を作って FAD まで配る。人がワークフローを起動しないと配布が止まる状態をなくすため。
+# もとは cron と workflow 変更時の push で r2-gallery main の SHA を見て、変わっていれば
+# APK を作って FAD まで配っていた。Firebase 認証が #48 で外部待ちの間は配布だけが必ず失敗し、
+# 失敗するたびに Flutter test と APK build をやり直して Actions 時間を使い続ける。
+# 再認証が済むまで自動起動を止め、手動の workflow_dispatch だけ残す。再認証後に自動へ戻す時は
+# この diff の schedule/push trigger を復活させる。
 on:
   workflow_dispatch:
     inputs:
@@ -22,12 +25,6 @@ on:
         type: boolean
         default: false
         required: false
-  schedule:
-    - cron: "7,22,37,52 * * * *"
-  # このファイル自体を変えた時はすぐ1回回す。GitHub の cron は登録直後や混雑時に数十分遅れるため
-  push:
-    branches: [main]
-    paths: [.github/workflows/r2-flutter-build.yml]
 
 permissions:
   # 配布済みの SHA をこのリポジトリの STATE_BRANCH へ書く。r2-gallery 側へ書く権限は使わない
