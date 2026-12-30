@@ -12,6 +12,7 @@
 # Usage:  spec-fetch-coverage.sh <owner>/<repo> <pr-number> [outdir]
 # Output: the Phase 1b markdown table on stdout; raw bodies/comments under outdir.
 # Exit:   0 = ALL_FETCHED (no external URL left unfetched)
+#         1 = FETCH_FAILED (a gh call failed, so the spec is incomplete)
 #         3 = GAPS_PRESENT (external URLs remain -> Phase 1.5 gate is required)
 
 set -uo pipefail
@@ -32,26 +33,51 @@ TITLE=$(jq -r .title "$pr_json")
 HEAD=$(jq -r .headRefOid "$pr_json")
 
 # --- collect every text surface of the PR itself -----------------------------
-gh pr diff "$PR" --repo "$REPO" > "$OUT/diff.patch" 2>/dev/null
-gh api "repos/$REPO/issues/$PR/comments" --paginate > "$OUT/pr-conversation.json" 2>/dev/null
-gh api "repos/$REPO/pulls/$PR/comments"  --paginate > "$OUT/pr-inline.json" 2>/dev/null
-gh api "repos/$REPO/pulls/$PR/reviews"   --paginate > "$OUT/pr-reviews.json" 2>/dev/null
-
 rows=""
 add_row() { rows="${rows}| $1 | $2 | $3 |"$'\n'; }
+failures=0
+add_failure() { add_row "$1" "$2" "❌ 取得失敗"; failures=$((failures+1)); }
 
-add_row "PR body + diff" "$REPO#$PR — $TITLE" "✅ fetched"
-for f in pr-conversation:会話コメント pr-inline:インラインコメント pr-reviews:レビュー; do
-  k="${f%%:*}"; label="${f##*:}"
-  n=$(jq 'length' "$OUT/$k.json" 2>/dev/null || echo 0)
-  add_row "PR $label" "read $n/$n" "✅ fetched"
+add_row "PR body" "$REPO#$PR — $TITLE" "✅ fetched"
+if gh pr diff "$PR" --repo "$REPO" > "$OUT/diff.patch" 2>/dev/null; then
+  add_row "PR diff" "$REPO#$PR" "✅ fetched"
+else
+  add_failure "PR diff" "$REPO#$PR"
+fi
+for f in "issues/$PR/comments:pr-conversation:会話コメント" \
+         "pulls/$PR/comments:pr-inline:インラインコメント" \
+         "pulls/$PR/reviews:pr-reviews:レビュー"; do
+  IFS=: read -r path k label <<< "$f"
+  if gh api "repos/$REPO/$path" --paginate > "$OUT/$k.json" 2>/dev/null; then
+    n=$(jq 'length' "$OUT/$k.json" 2>/dev/null || echo 0)
+    add_row "PR $label" "read $n/$n" "✅ fetched"
+  else
+    add_failure "PR $label" "$REPO#$PR"
+  fi
 done
+
+# Issue references in the text on stdin, normalized to owner/repo#number.
+# Full issue URLs, plus the short forms this repo accepts in PR bodies
+# (.github/script/closes-patterns.js): a "Refs" line, or a closing keyword.
+# $1 is the repo a bare "#5" belongs to.
+extract_refs() {
+  local text num='([[:alnum:]_.-]+/[[:alnum:]_.-]+)?#[0-9]+'
+  text=$(cat)
+  {
+    grep -oE 'https://github\.com/[^/]+/[^/]+/issues/[0-9]+' <<< "$text" \
+      | sed -E 's#https://github.com/([^/]+)/([^/]+)/issues/([0-9]+)#\1/\2\#\3#'
+    {
+      grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$num(([[:space:]]*,[[:space:]]*|[[:space:]]+)$num)*" <<< "$text"
+      grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<< "$text"
+    } | grep -oE "$num" | sed -E "s|^#|$1#|"
+  } | sort -u
+}
 
 # --- recurse into every linked issue: body AND all comments ------------------
 # This is the step that was skipped. It is unconditional and paginated.
 mapfile -t ISSUES < <(jq -r '.closingIssuesReferences[]? | "\(.repository.owner.login)/\(.repository.name)#\(.number)"' "$pr_json")
 
-# also pick up bare issue references written in the PR body (parent PBI etc.)
+# also pick up issue references written in the PR body (parent PBI etc.)
 # The parent PBI is often named ONLY in a conversation comment (a handoff doc), never
 # in the PR body — that is how example-org/example-site#17854 was missed. Scan every comment
 # surface, not just the body.
@@ -59,8 +85,7 @@ mapfile -t BODYISSUES < <( { jq -r .body "$pr_json"; \
     jq -r '.[].body // ""' "$OUT/pr-conversation.json" 2>/dev/null; \
     jq -r '.[].body // ""' "$OUT/pr-inline.json" 2>/dev/null; \
     jq -r '.[].body // ""' "$OUT/pr-reviews.json" 2>/dev/null; } \
-  | grep -oE 'https://github\.com/[^/]+/[^/]+/issues/[0-9]+' \
-  | sed -E 's#https://github.com/([^/]+)/([^/]+)/issues/([0-9]+)#\1/\2\#\3#' | sort -u)
+  | extract_refs "$REPO")
 
 declare -A SEEN
 ALLISSUES=()
@@ -71,34 +96,47 @@ for i in "${ISSUES[@]}" "${BODYISSUES[@]}"; do
 done
 
 # depth-2 recursion: issues referenced from inside the issues we just found
+declare -A TRIED BODY_OK COMMENTS_OK
+# One file per owner/repo and number: the same number in another repo must not
+# overwrite it. An owner name cannot contain "_", so the key is unambiguous.
+issue_file() { local k="${1/\//_}"; printf '%s/issue-%s' "$OUT" "${k/\#/-}"; }
 frontier=("${ALLISSUES[@]}")
 for depth in 1 2; do
   next=()
   for ref in "${frontier[@]}"; do
     irepo="${ref%%\#*}"; inum="${ref##*\#}"
+    TRIED[$ref]=1
+    file=$(issue_file "$ref")
     gh issue view "$inum" --repo "$irepo" --json number,title,body,state \
-      > "$OUT/issue-$inum.json" 2>/dev/null || continue
+      > "$file.json" 2>/dev/null || continue
+    BODY_OK[$ref]=1
     gh api "repos/$irepo/issues/$inum/comments" --paginate \
-      > "$OUT/issue-$inum-comments.json" 2>/dev/null || echo '[]' > "$OUT/issue-$inum-comments.json"
+      > "$file-comments.json" 2>/dev/null && COMMENTS_OK[$ref]=1
     while read -r sub; do
       [ -z "$sub" ] && continue
       [ -n "${SEEN[$sub]:-}" ] && continue
       SEEN[$sub]=1; ALLISSUES+=("$sub"); next+=("$sub")
-    done < <(jq -r '.body // ""' "$OUT/issue-$inum.json" \
-      | grep -oE 'https://github\.com/[^/]+/[^/]+/issues/[0-9]+' \
-      | sed -E 's#https://github.com/([^/]+)/([^/]+)/issues/([0-9]+)#\1/\2\#\3#' | sort -u)
+    done < <(jq -r '.body // ""' "$file.json" | extract_refs "$irepo")
   done
   frontier=("${next[@]}")
   [ ${#frontier[@]} -eq 0 ] && break
 done
-
 for ref in "${ALLISSUES[@]}"; do
-  inum="${ref##*\#}"
-  [ -f "$OUT/issue-$inum.json" ] || continue
-  t=$(jq -r .title "$OUT/issue-$inum.json")
-  n=$(jq 'length' "$OUT/issue-$inum-comments.json")
+  file=$(issue_file "$ref")
+  # found at the last level: counted, but not opened (recursion stops there)
+  [ -n "${TRIED[$ref]:-}" ] || continue
+  if [ -z "${BODY_OK[$ref]:-}" ]; then
+    add_failure "linked issue (body)" "$ref"
+    continue
+  fi
+  t=$(jq -r .title "$file.json")
   add_row "linked issue (body)" "$ref — $t" "✅ fetched"
-  add_row "linked issue (comments)" "$ref — read $n/$n" "✅ fetched"
+  if [ -n "${COMMENTS_OK[$ref]:-}" ]; then
+    n=$(jq 'length' "$file-comments.json")
+    add_row "linked issue (comments)" "$ref — read $n/$n" "✅ fetched"
+  else
+    add_failure "linked issue (comments)" "$ref"
+  fi
 done
 
 # --- every external URL seen anywhere, marked NOT fetched by default ---------
@@ -124,6 +162,7 @@ done <<< "$EXT"
 
 VERDICT="ALL_FETCHED"; rc=0
 [ "$gaps" -gt 0 ] && { VERDICT="GAPS_PRESENT"; rc=3; }
+[ "$failures" -gt 0 ] && { VERDICT="FETCH_FAILED"; rc=1; }
 
 cat <<EOF
 ## Spec fetch coverage — $REPO#$PR
@@ -133,7 +172,8 @@ $TITLE  (head $HEAD)
 | source | URL / ID | status |
 |---|---|---|
 ${rows}
-linked issues: ${#ALLISSUES[@]} 件（本文＋コメント全件を取得済み・再帰は2階層で打ち止め）
+linked issues: ${#ALLISSUES[@]} 件（再帰は2階層で打ち止め）
+取得失敗: $failures 件
 未取得の外部URL: $gaps 件
 raw: $OUT
 
