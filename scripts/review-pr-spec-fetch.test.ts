@@ -15,7 +15,9 @@ case "$1 $2" in
   "pr diff") fail diff; echo 'diff --git a/x b/x' ;;
   "issue view")
     fail issue; echo "$5#$3" >> "$LOG"
-    jq -n --arg body "\${ISSUE_BODY:-}" '{number:1,title:"i",body:$body,state:"OPEN"}' ;;
+    body="\${ISSUE_BODY:-}"
+    [ -n "\${ISSUE_BODY_REPO:-}" ] && [ "$5" != "$ISSUE_BODY_REPO" ] && body=""
+    jq -n --arg title "i of $5" --arg body "$body" '{number:1,title:$title,body:$body,state:"OPEN"}' ;;
   "api "*)
     case "$2" in
       */pulls/*/comments) fail inline ;;
@@ -80,6 +82,24 @@ describe('review-pr の取得スクリプト', () => {
   it('課題の本文の短い形は、その課題のリポとして読む', () => {
     const { issues } = run({ BODY: 'Refs other/repo#7', ISSUE_BODY: 'Refs #2' })
     expect(issues.sort()).toEqual(['other/repo#2', 'other/repo#7'])
+  })
+
+  it('別リポの同じ番号は、本文もコメントも別々に持つ', () => {
+    const { status, stdout } = run({
+      BODY: 'Refs #5\nRefs other/x#5',
+      ISSUE_BODY: 'https://www.figma.com/file/abc',
+      ISSUE_BODY_REPO: 'o/r',
+    })
+    expect(stdout).toContain('o/r#5 — i of o/r')
+    expect(stdout).toContain('other/x#5 — i of other/x')
+    expect(stdout).toContain('https://www.figma.com/file/abc')
+    expect(stdout).toContain('Verdict: GAPS_PRESENT')
+    expect(status).toBe(3)
+  })
+
+  it('Refs の番号が空白で並んでいても全部読む', () => {
+    const { issues } = run({ BODY: 'Refs #5 #6 other/repo#7' })
+    expect(issues.sort()).toEqual(['o/r#5', 'o/r#6', 'other/repo#7'])
   })
 
   it('文中で名前を挙げただけの番号は拾わない', () => {

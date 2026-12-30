@@ -67,7 +67,7 @@ extract_refs() {
     grep -oE 'https://github\.com/[^/]+/[^/]+/issues/[0-9]+' <<< "$text" \
       | sed -E 's#https://github.com/([^/]+)/([^/]+)/issues/([0-9]+)#\1/\2\#\3#'
     {
-      grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$num([[:space:]]*,[[:space:]]*$num)*" <<< "$text"
+      grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$num(([[:space:]]*,[[:space:]]*|[[:space:]]+)$num)*" <<< "$text"
       grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<< "$text"
     } | grep -oE "$num" | sed -E "s|^#|$1#|"
   } | sort -u
@@ -97,38 +97,42 @@ done
 
 # depth-2 recursion: issues referenced from inside the issues we just found
 declare -A TRIED BODY_OK COMMENTS_OK
+# One file per owner/repo and number: the same number in another repo must not
+# overwrite it. An owner name cannot contain "_", so the key is unambiguous.
+issue_file() { local k="${1/\//_}"; printf '%s/issue-%s' "$OUT" "${k/\#/-}"; }
 frontier=("${ALLISSUES[@]}")
 for depth in 1 2; do
   next=()
   for ref in "${frontier[@]}"; do
     irepo="${ref%%\#*}"; inum="${ref##*\#}"
     TRIED[$ref]=1
+    file=$(issue_file "$ref")
     gh issue view "$inum" --repo "$irepo" --json number,title,body,state \
-      > "$OUT/issue-$inum.json" 2>/dev/null || continue
+      > "$file.json" 2>/dev/null || continue
     BODY_OK[$ref]=1
     gh api "repos/$irepo/issues/$inum/comments" --paginate \
-      > "$OUT/issue-$inum-comments.json" 2>/dev/null && COMMENTS_OK[$ref]=1
+      > "$file-comments.json" 2>/dev/null && COMMENTS_OK[$ref]=1
     while read -r sub; do
       [ -z "$sub" ] && continue
       [ -n "${SEEN[$sub]:-}" ] && continue
       SEEN[$sub]=1; ALLISSUES+=("$sub"); next+=("$sub")
-    done < <(jq -r '.body // ""' "$OUT/issue-$inum.json" | extract_refs "$irepo")
+    done < <(jq -r '.body // ""' "$file.json" | extract_refs "$irepo")
   done
   frontier=("${next[@]}")
   [ ${#frontier[@]} -eq 0 ] && break
 done
 for ref in "${ALLISSUES[@]}"; do
-  inum="${ref##*\#}"
+  file=$(issue_file "$ref")
   # found at the last level: counted, but not opened (recursion stops there)
   [ -n "${TRIED[$ref]:-}" ] || continue
   if [ -z "${BODY_OK[$ref]:-}" ]; then
     add_failure "linked issue (body)" "$ref"
     continue
   fi
-  t=$(jq -r .title "$OUT/issue-$inum.json")
+  t=$(jq -r .title "$file.json")
   add_row "linked issue (body)" "$ref — $t" "✅ fetched"
   if [ -n "${COMMENTS_OK[$ref]:-}" ]; then
-    n=$(jq 'length' "$OUT/issue-$inum-comments.json")
+    n=$(jq 'length' "$file-comments.json")
     add_row "linked issue (comments)" "$ref — read $n/$n" "✅ fetched"
   else
     add_failure "linked issue (comments)" "$ref"
