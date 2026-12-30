@@ -256,3 +256,24 @@ describe('検索は表示言語に関係なく日本語でも英語でも引け�
     expect(ids('forelimb')).toEqual(expect.arrayContaining(forelimb))
   })
 })
+
+describe('アプリ内の権利の説明は同梱の解剖図と合う (#215)', () => {
+  // 解剖図の枚数はデータから数える。図を足したのに説明が古いまま、を防ぐ
+  const plates = new Set(Object.values(GEOMETRY).flatMap((g) => Object.values(g.images).map((image) => image.src)))
+  const historical = [...plates].filter((src) => /_(female|male)\.jpg$/.test(src))
+
+  it.each(LOCALES)('%s: 全部の枚数と AI 生成の枚数、1914 年の挿図の出典を書く', (locale) => {
+    const text = translate(locale, 'about.usageBody2')
+    expect(text).toContain(String(plates.size))
+    expect(text).toContain(String(plates.size - historical.length))
+    expect(text).toContain(String(historical.length))
+    expect(text).toContain('Sisson')
+    expect(text).toContain('1914')
+  })
+
+  it.each(LOCALES)('%s: 権利の留保から 1914 年の挿図を除く', (locale) => {
+    const text = translate(locale, 'about.rightsReserved')
+    expect(text).toContain('1914')
+    expect(text).toMatch(locale === 'ja' ? /除く|除き/ : /except/i)
+  })
+})

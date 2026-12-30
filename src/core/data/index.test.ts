@@ -81,6 +81,15 @@ describe('解説文', () => {
     expect(views('organ-urethra')).toEqual(['female', 'male'])
   })
 
+  it('区分は図の出典 (Sisson 1914) の位置に合わせる (#215)', () => {
+    const region = (id: string) => STRUCTURES.find((s) => s.id === id)?.region
+    // 卵巣は腰椎の下で腹腔の壁に接し (p.597)、子宮角は全部が腹腔の中 (p.600)。卵管はその間
+    for (const id of ['organ-ovary', 'organ-uterine-tube', 'organ-uterine-horn']) expect(region(id), id).toBe('腹腔')
+    // 子宮体は腹腔と骨盤腔にまたがる (p.601)
+    expect(region('organ-uterine-body')).toBe('骨盤腔')
+    expect(region('organ-vulva')).toBe('外部生殖器')
+  })
+
   it('深さを持つのは筋肉だけ', () => {
     for (const s of STRUCTURES) {
       if (s.depth !== undefined) expect(s.layer).toBe('muscle')

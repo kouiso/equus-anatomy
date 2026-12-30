@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { waitForCanvasLayout } from './canvas-layout'
 
 /**
  * #215 生殖器と尿道。雌・雄は内臓の図だけの向きで、場所の区分を置かず、開くとすぐ部位を選ぶ。
@@ -67,4 +68,19 @@ test('390px の内臓の層では、雌雄を含む向きの6つが欄の中で�
   for (const name of ['左側望', '右側望', '正面', '後面', '雌', '雄']) await expect(chip(page, name)).toBeInViewport({ ratio: 1 })
   const scroll = await page.getByTestId('anatomy-panel-scroll').evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }))
   expect(scroll.scroll).toBeLessThanOrEqual(scroll.client)
+})
+
+test('320px の雄の図で、副精巣の点を押すと副精巣が選ばれる (#215)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 })
+  await page.reload()
+  await chip(page, '内臓').click()
+  await chip(page, '雄').click()
+  // 上段の「表示条件」が点を覆っていると、押した先が表示条件の画面になる
+  const dot = page.getByTestId('marker-dot-organ-epididymis')
+  await expect(dot).toBeVisible()
+  await waitForCanvasLayout(page)
+  const box = (await dot.boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(page.getByRole('heading', { name: '副精巣', exact: true })).toBeVisible()
+  await expect(page).not.toHaveURL(/overlay/)
 })
