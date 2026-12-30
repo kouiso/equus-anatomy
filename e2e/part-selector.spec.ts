@@ -24,11 +24,19 @@ for (const locale of ['ja-JP', 'en-US']) {
           const button = await boxOf(selector)
           const canvas = await boxOf(page.getByTestId('anatomy-svg'))
           const zoom = await boxOf(page.getByTestId('zoom-in'))
-          expect(button.x - canvas.x).toBeCloseTo(12, 0)
+          const zoomOut = await boxOf(page.getByTestId('zoom-out'))
+          const zoomReset = await boxOf(page.getByTestId('zoom-reset'))
+          // 上段の並び順は zoom-in → zoom-out → reset → 部位一覧で固定
+          expect(zoomOut.x, '上段操作の並び順が仕様と違う').toBeGreaterThan(zoom.x)
+          expect(zoomReset.x, '上段操作の並び順が仕様と違う').toBeGreaterThan(zoomOut.x)
+          expect(button.x, '上段操作の並び順が仕様と違う').toBeGreaterThan(zoomReset.x)
+          expect(zoom.x - canvas.x).toBeCloseTo(12, 0)
+          expect(zoom.y - canvas.y).toBeCloseTo(12, 0)
           expect(button.y - canvas.y).toBeCloseTo(12, 0)
           expect(button.height).toBeGreaterThanOrEqual(48)
           expect(button.width).toBeGreaterThanOrEqual(48)
-          expect(button.x + button.width).toBeLessThanOrEqual(zoom.x - 12)
+          expect(button.x, '部位一覧がズーム列に重なる').toBeGreaterThanOrEqual(zoomReset.x + zoomReset.width + 11.5)
+          expect(button.x + button.width).toBeLessThanOrEqual(canvas.x + canvas.width - 12)
           for (const id of ['zoom-in', 'zoom-out', 'zoom-reset']) {
             const rect = await boxOf(page.getByTestId(id))
             expect(rect.height).toBeGreaterThanOrEqual(48)
@@ -46,21 +54,19 @@ for (const locale of ['ja-JP', 'en-US']) {
             await page.screenshot({ path: `${process.env.EQUUS_EVIDENCE_DIR}/${locale}-${width}-${largeText ? '2x' : '1x'}.png` })
           }
           // 表示条件は上段で部位一覧の右に並ぶ(#323。以前は図の左下 #178)。390px・等倍は日英とも並ぶ。
-          // 並ばん幅（320px・文字2倍）では右の列（ズームの下）へ送り、部位一覧とも離す
+          // 並ばん幅（320px・文字2倍）では右端の下の段へ送る
           const conditions = page.getByTestId('conditions')
           await expect(conditions).toBeVisible()
           const cond = await boxOf(conditions)
-          const zoomReset = await boxOf(page.getByTestId('zoom-reset'))
           expect(cond.height).toBeGreaterThanOrEqual(48)
           expect(cond.width).toBeGreaterThanOrEqual(48)
           if (width === 390 && !largeText) {
             expect(cond.y).toBeCloseTo(button.y, 0)
             expect(cond.x).toBeGreaterThanOrEqual(button.x + button.width)
-            expect(cond.x + cond.width).toBeLessThanOrEqual(zoom.x - 12)
+            expect(cond.x + cond.width).toBeLessThanOrEqual(canvas.x + canvas.width - 12)
           } else {
-            expect(cond.y).toBeCloseTo(zoom.y + zoom.height + 12, 0)
-            expect(cond.x + cond.width).toBeCloseTo(zoomReset.x + zoomReset.width, 0)
-            expect(cond.x).toBeGreaterThanOrEqual(button.x + button.width + 12)
+            expect(cond.y).toBeCloseTo(button.y + button.height + 12, 0)
+            expect(cond.x + cond.width).toBeCloseTo(canvas.x + canvas.width - 12, 0)
           }
           // 図の左下には何も重ねない（部位を選んでいない時）
           await expect(page.getByTestId('canvas-actions')).toHaveCount(0)
@@ -97,7 +103,7 @@ for (const locale of ['ja-JP', 'en-US']) {
         expect(canvas.y + canvas.height - (read.y + read.height)).toBeCloseTo(12, 0)
         expect(read.y + read.height, 'パネルの戻る操作と重なる').toBeLessThanOrEqual(back.y)
         expect(read.x + read.width <= zoom.x || read.y >= zoom.y + zoom.height).toBe(true)
-        // 表示条件は上段（部位一覧の右か、ズームの下）にあり、詳しく読む・部位一覧・ズームと重ならない
+        // 表示条件は上段（部位一覧の右か、下の段）にあり、詳しく読む・部位一覧・ズームと重ならない
         expect(conditions.y).toBeGreaterThanOrEqual(canvas.y + 12 - 0.5)
         expect(conditions.y + conditions.height + 12, '表示条件が詳しく読むに近すぎる').toBeLessThanOrEqual(read.y + 0.5)
         for (const id of ['part-selector', 'zoom-in', 'zoom-out', 'zoom-reset']) {
