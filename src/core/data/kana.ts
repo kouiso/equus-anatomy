@@ -102,6 +102,22 @@ export const KANA: Readonly<Record<string, string>> = {
   'joint-stifle': 'しつかんせつ',
   'joint-hock': 'そっこんかんせつ',
   'joint-fetlock-hind': 'きゅうせつ',
+  'organ-ovary': 'らんそう',
+  'organ-uterine-tube': 'らんかん',
+  'organ-uterine-horn': 'しきゅうかく',
+  'organ-uterine-body': 'しきゅうたい',
+  'organ-cervix': 'しきゅうけい',
+  'organ-vagina': 'ちつ',
+  'organ-vulva': 'がいいんぶ',
+  'organ-mammary-gland': 'にゅうせん',
+  'organ-testis': 'せいそう',
+  'organ-epididymis': 'ふくせいそう',
+  'organ-ductus-deferens': 'ゆせいかん',
+  'organ-ampulla': 'せいかんぼうだいぶ',
+  'organ-prostate': 'ぜんりつせん',
+  'organ-bulbourethral-gland': 'にょうどうきゅうせん',
+  'organ-penis': 'いんけい',
+  'organ-urethra': 'にょうどう',
 }
 
 export function kanaOf(id: string): string | undefined {

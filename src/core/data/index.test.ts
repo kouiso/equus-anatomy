@@ -3,8 +3,8 @@ import { GEOMETRY } from './index'
 import { STRUCTURES } from './structures'
 
 describe('座標データ', () => {
-  it('4つの向きが揃っとる', () => {
-    expect(Object.keys(GEOMETRY).sort()).toEqual(['front', 'left', 'rear', 'right'])
+  it('6つの向きが揃っとる', () => {
+    expect(Object.keys(GEOMETRY).sort()).toEqual(['female', 'front', 'left', 'male', 'rear', 'right'])
   })
 
   it('画像の寸法は refresh:meta が実測した値と一致する', () => {
@@ -14,10 +14,13 @@ describe('座標データ', () => {
     // 占めてへんかった。scripts/crop-images.ts で切り抜いた後の寸法。
     expect(GEOMETRY.front.size).toEqual({ w: 520, h: 1136 })
     expect(GEOMETRY.rear.size).toEqual({ w: 560, h: 1144 })
+    // 雌雄の板は Sisson の図を暗色の地に並べた物 (#215)
+    expect(GEOMETRY.female.size).toEqual({ w: 1358, h: 1046 })
+    expect(GEOMETRY.male.size).toEqual({ w: 1360, h: 1880 })
   })
 
   it('どの向きでも馬体が画像幅の 6 割以上を占める（スマホで小さく写らんように）', () => {
-    for (const view of ['left', 'front', 'rear'] as const) {
+    for (const view of ['left', 'front', 'rear', 'female', 'male'] as const) {
       const g = GEOMETRY[view]
       const xs = g.frame.map((p) => p[0])
       const ratio = (Math.max(...xs) - Math.min(...xs)) / g.size.w
@@ -44,10 +47,10 @@ describe('座標データ', () => {
 })
 
 describe('解説文', () => {
-  it('96件、層の内訳（骨格はプレートに描かれとる骨を追加投入済み）', () => {
-    expect(STRUCTURES.length).toBe(96)
+  it('112件、層の内訳（骨格はプレートに描かれとる骨を追加投入済み）', () => {
+    expect(STRUCTURES.length).toBe(112)
     const count = (l: string) => STRUCTURES.filter((s) => s.layer === l).length
-    expect([count('skin'), count('muscle'), count('skeleton'), count('organs')]).toEqual([30, 21, 34, 11])
+    expect([count('skin'), count('muscle'), count('skeleton'), count('organs')]).toEqual([30, 21, 34, 27])
   })
 
   it('座標を持たん（座標は regions/ が正本）', () => {
@@ -58,14 +61,24 @@ describe('解説文', () => {
   })
 
   it('id が一意で、必須の解説が全部埋まっとる', () => {
-    expect(new Set(STRUCTURES.map((s) => s.id)).size).toBe(96)
+    expect(new Set(STRUCTURES.map((s) => s.id)).size).toBe(112)
     for (const s of STRUCTURES) {
       expect(s.nameJa.length).toBeGreaterThan(0)
       expect(s.summary.length).toBeGreaterThan(0)
-      // 現行96件は全部 full（主要構造）。brief（名称+1行）の部位が入ったらこの断言は件数単位に直す
-      expect(s.body?.length).toBeGreaterThan(0)
+      if (s.detail !== 'brief') expect(s.body.length, s.id).toBeGreaterThan(0)
       expect(s.views.length).toBeGreaterThan(0)
     }
+  })
+
+  it('名称+1行だけの収録は #215 の生殖器と尿道の16件', () => {
+    expect(STRUCTURES.filter((s) => s.detail === 'brief').length).toBe(16)
+  })
+
+  it('生殖器と尿道を雌雄の向きで区別する (#215)', () => {
+    const views = (id: string) => STRUCTURES.find((s) => s.id === id)?.views
+    for (const id of ['organ-ovary','organ-uterine-tube','organ-uterine-horn','organ-uterine-body','organ-cervix','organ-vagina','organ-vulva','organ-mammary-gland']) expect(views(id), id).toEqual(['female'])
+    for (const id of ['organ-testis','organ-epididymis','organ-ductus-deferens','organ-ampulla','organ-prostate','organ-bulbourethral-gland','organ-penis']) expect(views(id), id).toEqual(['male'])
+    expect(views('organ-urethra')).toEqual(['female', 'male'])
   })
 
   it('深さを持つのは筋肉だけ', () => {

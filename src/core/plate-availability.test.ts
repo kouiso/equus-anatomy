@@ -21,12 +21,21 @@ const img: ImageRef = { src: 'x.webp', hash: 'h' }
 
 describe('hasPlate', () => {
   it('実データ: 深層筋の図は全向きで未登録、他は揃っている', () => {
-    for (const g of Object.values(GEOMETRY)) {
+    for (const g of [GEOMETRY.left, GEOMETRY.right, GEOMETRY.front, GEOMETRY.rear]) {
       expect(hasPlate(g, 'muscle', 'deep'), `${g.view} muscle-deep`).toBe(false)
       expect(hasPlate(g, 'muscle', 'superficial'), `${g.view} muscle-superficial`).toBe(true)
       expect(hasPlate(g, 'skin', 'superficial')).toBe(true)
       expect(hasPlate(g, 'skeleton', 'superficial')).toBe(true)
       expect(hasPlate(g, 'organs', 'superficial')).toBe(true)
+    }
+  })
+
+  it('雌・雄の向きは内臓の図だけで、他の層は選べない（#215）', () => {
+    for (const g of [GEOMETRY.female, GEOMETRY.male]) {
+      expect(hasLayerPlate(g, 'organs'), `${g.view} organs`).toBe(true)
+      for (const layer of ['skin', 'muscle', 'skeleton'] as const) {
+        expect(hasLayerPlate(g, layer), `${g.view} ${layer}`).toBe(false)
+      }
     }
   })
 

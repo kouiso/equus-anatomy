@@ -127,6 +127,28 @@ describe('座標の配置状況', () => {
     }
   })
 
+  it('雌は8/9、雄は7/8。凡例や図中の文字で指せない乳腺と精管膨大部は置かない（#215）', () => {
+    const missing = (v: View) => {
+      const ids = new Set(GEOMETRY[v].parts.map((p) => p.id))
+      return STRUCTURES.filter((s) => s.views.includes(v) && !ids.has(s.id)).map((s) => s.id)
+    }
+    expect(placed('female')).toBe(8)
+    expect(expected('female')).toBe(9)
+    // 乳腺: 牝馬の図 (Sisson 図530) に描かれていない
+    expect(missing('female')).toEqual(['organ-mammary-gland'])
+    expect(placed('male')).toBe(7)
+    expect(expected('male')).toBe(8)
+    // 精管膨大部: 図517 の図中の文字は「Vas deferens」だけで、膨大部の範囲を分けて示していない
+    expect(missing('male')).toEqual(['organ-ampulla'])
+  })
+
+  it('雌雄の板の座標は全部下書き。場所の区分は置かず、開くとすぐ部位を選べる（#215）', () => {
+    for (const v of ['female', 'male'] as const) {
+      expect(GEOMETRY[v].parts.filter((p) => p.source !== 'draft'), v).toEqual([])
+      expect(GEOMETRY[v].areas, v).toEqual([])
+    }
+  })
+
   it('層ごとの内訳', () => {
     const count = (l: string) => GEOMETRY.left.parts.filter((p) => p.layer === l).length
     expect({ skin: count('skin'), muscle: count('muscle'), skeleton: count('skeleton'), organs: count('organs') }).toEqual(
@@ -167,7 +189,7 @@ describe('座標の配置状況', () => {
     },
   )
 
-  it('4つの向きすべてに座標が入っとる', () => {
+  it('体の4つの向きすべてに座標と場所が入っとる', () => {
     for (const v of ['left', 'right', 'front', 'rear'] as const) {
       expect(GEOMETRY[v].parts.length, v).toBeGreaterThan(0)
       expect(GEOMETRY[v].areas.length, v).toBeGreaterThan(0)

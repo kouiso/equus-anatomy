@@ -18,7 +18,7 @@ import { CHIP_HEIGHT, FILTER_CHIP_HIT_SLOP, FILTER_ROW_SPACE } from '../../../ui
 import { color, fontDisplay, fontDisplayItalic, fontSans, fontSansBold, radius } from '../../../ui/theme'
 
 const LAYER_IDS = ['skin', 'muscle', 'skeleton', 'organs'] as const satisfies readonly Layer[]
-const VIEW_IDS = ['left', 'right', 'front', 'rear'] as const satisfies readonly AnatomyView[]
+const VIEW_IDS = ['left', 'right', 'front', 'rear', 'female', 'male'] as const satisfies readonly AnatomyView[]
 
 function chips(t: Translator) {
   const all = { id: 'all', label: t('catalog.filterAll') } as const

@@ -11,7 +11,7 @@ import type { Area, Depth, Layer, Structure, View, ViewBox } from '../core/types
 import { fit, zoomToPolygon, zoomToPolygons } from '../core/zoom'
 
 // 表示名は言語リソースの view.* / layer.* / depth.* から引く（#72）
-export const VIEWS = [{ id: 'left' }, { id: 'right' }, { id: 'front' }, { id: 'rear' }] as const
+export const VIEWS = [{ id: 'left' }, { id: 'right' }, { id: 'front' }, { id: 'rear' }, { id: 'female' }, { id: 'male' }] as const
 
 export const LAYERS = [{ id: 'skin' }, { id: 'muscle' }, { id: 'skeleton' }, { id: 'organs' }] as const
 
@@ -70,6 +70,11 @@ export function changeConditions(view: View, layer: Layer, depth: Depth) {
   })
 }
 
+// 場所の区分を置かん図（雌・雄の板）では場所を持たせん。持たせると「1つ戻る」が無い段を戻る
+function areaOn(view: View, structure: Structure): string | null {
+  return GEOMETRY[view].areas.length > 0 ? areaOfStructure(structure) : null
+}
+
 // 部位一覧から1つ選ぶ。向きが変わるなら古い向きの zoom は意味を失うので外す。
 // 場所は選んだ部位から決める。深さは呼び出し側が実在する板へ寄せた値を渡す
 export function selectPartFromList(view: View, layer: Layer, depth: Depth, structure: Structure) {
@@ -77,7 +82,7 @@ export function selectPartFromList(view: View, layer: Layer, depth: Depth, struc
     view,
     layer,
     depth,
-    areaId: areaOfStructure(structure),
+    areaId: areaOn(view, structure),
     selectedPartId: structure.id,
     ...(view !== state.view ? { zoom: null } : {}),
   })
@@ -193,7 +198,7 @@ export function focusAnatomyPart(id: string) {
     // 深層筋は図が未登録の向きが多い。存在しない板を指すと図が出んので、
     // 表示条件モーダル・タブ画面と同じ fallbackDepth で図のある深さへ寄せる
     depth: structure.layer === 'muscle' ? fallbackDepth(geometry, wantedDepth) : wantedDepth,
-    areaId: areaOfStructure(structure),
+    areaId: areaOn(view, structure),
     selectedPartId: id,
     zoom: part ? zoomToPolygon(part.points, geometry.size, 0.25, geometry.mask) : null,
   })

@@ -1,5 +1,5 @@
 /** 向き。画像1枚ごとに座標セットが1つ対応する単位。 */
-export type View = 'left' | 'right' | 'front' | 'rear'
+export type View = 'left' | 'right' | 'front' | 'rear' | 'female' | 'male'
 
 export type Layer = 'skin' | 'muscle' | 'skeleton' | 'organs'
 

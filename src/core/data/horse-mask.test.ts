@@ -5,7 +5,7 @@ import type { View } from '../types'
 import { fit, pan, pinch, zoomByStep } from '../zoom'
 import { GEOMETRY } from './index'
 
-const VIEWS: readonly View[] = ['left', 'right', 'front', 'rear']
+const VIEWS: readonly View[] = ['left', 'right', 'front', 'rear', 'female', 'male']
 
 const center = (vb: { x: number; y: number; w: number; h: number }) => [vb.x + vb.w / 2, vb.y + vb.h / 2] as const
 

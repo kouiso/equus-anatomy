@@ -28,7 +28,7 @@ const groupsOf = (parts: readonly Part[]) => {
   return g
 }
 
-const VIEWS: View[] = ['left', 'right', 'front', 'rear']
+const VIEWS: View[] = ['left', 'right', 'front', 'rear', 'female', 'male']
 /** 点が出る位置。重心やのうて labelAt が指定されとったらそっち。 */
 const anchorOf = (p: Part) => p.labelAt ?? centroid(p.points)
 

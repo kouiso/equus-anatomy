@@ -4,6 +4,8 @@ import type { Area, CoordSource, Depth, HorseMask, ImageRef, Part, PlateId, Poin
 import left from './regions/left.json'
 import front from './regions/front.json'
 import rear from './regions/rear.json'
+import female from './regions/female.json'
+import male from './regions/male.json'
 import silhouettes from './silhouettes.json'
 
 type RawPolygon = number[][]
@@ -105,6 +107,8 @@ export const GEOMETRY: Readonly<Record<View, ViewGeometry>> = {
   right: mirror(LEFT),
   front: parse(front),
   rear: parse(rear),
+  female: parse(female),
+  male: parse(male),
 }
 
 export function geometryOf(view: View): ViewGeometry {

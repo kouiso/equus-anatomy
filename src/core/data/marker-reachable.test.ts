@@ -11,7 +11,7 @@ import { GEOMETRY } from './index'
  * 「体幹」の内側に落ち、点は見えとるのに押すと体幹が選ばれとった。
  * 多角形だけで当たり判定しとる限り、この形は何度でも生える。
  */
-const VIEWS: readonly View[] = ['left', 'right', 'front', 'rear']
+const VIEWS: readonly View[] = ['left', 'right', 'front', 'rear', 'female', 'male']
 
 /** 画面上 22px の当たり円を、拡大しとらん時の画像px に直したくらいの見積り。 */
 const TAP_R = 22 * 2

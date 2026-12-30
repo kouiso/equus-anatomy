@@ -23,7 +23,7 @@ import { GEOMETRY } from './index'
  * 部位一覧・表示条件・詳しく読むは、表示条件を上段へ移した時（#323）に同じ条件で手元の書き出しを
  * 2026-11-15 に測り直した値。左下は詳しく読むだけになり、表示条件は部位一覧の右に並ぶ。
  */
-const VIEWS: readonly View[] = ['left', 'right', 'front', 'rear']
+const VIEWS: readonly View[] = ['left', 'right', 'front', 'rear', 'female', 'male']
 const COMBOS: readonly { layer: Layer; depth: Depth }[] = [
   { layer: 'skin', depth: 'superficial' },
   { layer: 'muscle', depth: 'superficial' },
@@ -99,7 +99,7 @@ function polygonTapPoint(c: Case, vb: ViewBox, container: Size): Point | null {
 }
 
 describe('拡大・移動・反転の後も全部位を選べる（#175）', () => {
-  it('対象は4向きの配置済み部位すべて', () => {
+  it('対象は6向きの配置済み部位すべて', () => {
     const total = VIEWS.reduce((n, v) => n + GEOMETRY[v].parts.length, 0)
     expect(cases.length).toBe(total)
     expect(GEOMETRY.right.parts.length).toBe(GEOMETRY.left.parts.length)

@@ -31,6 +31,8 @@ const REGION_EN: Readonly<Record<string, string>> = {
   胸腔: 'Thoracic cavity',
   腹腔: 'Abdominal cavity',
   骨盤腔: 'Pelvic cavity',
+  鼠径部: 'Inguinal region',
+  外部生殖器: 'External genitalia',
   後躯: 'Hindquarters',
   後肢: 'Hindlimb',
   尾: 'Tail',
