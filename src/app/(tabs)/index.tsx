@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 import { areaHasParts } from '../../core/area-availability'
 import { visibleStructures } from '../../core/visible-parts'
-import { bottomOverlayMaxWidth, canvasOverlayRects, conditionsBeside, rightBelowMaxWidth, selectorMaxWidth, TOP_ACTION_GAP } from '../../core/canvas-overlay'
+import { bottomOverlayMaxWidth, canvasOverlayRects, conditionsBeside, rightBelowTop, selectorMaxWidth, TOP_ACTION_GAP } from '../../core/canvas-overlay'
 import { GEOMETRY, STRUCTURE_BY_ID } from '../../core/data'
 import { areaLabel, structureName, structureText } from '../../core/i18n'
 import { oppositeLateralView } from '../../core/map-entry'
@@ -99,26 +99,25 @@ export default function AnatomyScreen() {
   // 「1つ戻る」チップ。出す段の判定は nextBackStep が唯一の情報源で、
   // 読み上げにはどの段へ戻るかを添える(端末 BACK・空白タップと同じ梯子)
   const backStep = nextBackStep({selectedPartId, areaId, zoom})
-  // 右上のズーム列と12px離す。文字拡大時の省略表示でも読み上げには全文を残す。
+  // ズーム列と12px離す。文字拡大時の省略表示でも読み上げには全文を残す。
   const canvasWidth = size.width - (wide ? 320 : 0)
   const selectorMaxW = selectorMaxWidth(canvasWidth)
   const selectorLabel = mode === 'area' ? t('anatomy.areasAndParts') : t('anatomy.partsList')
-  // 表示条件は上段の部位一覧の右に置く（#323。左下だと探しにくいという声）。並ばん幅では右の列（ズームの下）へ送る。
+  // 表示条件は上段の部位一覧の右に置く（#323。左下だと探しにくいという声）。並ばん幅では右端の下の段へ送る。
   // 置き場は2つのボタンの測った幅だけで決める（往復しない理由は conditionsBeside）
   const [selectorWidth, setSelectorWidth] = useState(0)
   const [topLeftHeight, setTopLeftHeight] = useState(0)
   const [conditionsBox, setConditionsBox] = useState({ width: 0, height: 0 })
   const beside = conditionsBeside({ canvasWidth, selectorWidth, conditionsWidth: conditionsBox.width })
-  const rightBelowMaxW = rightBelowMaxWidth(canvasWidth, selectorWidth)
   // 置き場が決まるまでは見せない。初回に部位一覧の横へ仮に置いた表示条件がズームに被って見えるのを防ぐ
   const conditionsMeasured = selectorWidth > 0 && conditionsBox.width > 0
   // 詳しく読むは図の左下に重ねる(Issue #178)。上段と縦に重なる低い図では、従来どおり下のボタン列へ戻す。
-  // 上段の高さは左の列（部位一覧が2行になりうる）と右の列（ズームとその下の表示条件）の高い方
+  // 上段の高さは部位一覧の列（2行になりうる）と、下の段へ送った表示条件の下端の高い方
   const overlayHeight = 48
-  const rightHeight = beside ? 48 : 48 + 12 + conditionsBox.height
+  const rightHeight = beside ? 48 : rightBelowTop(topLeftHeight) - 12 + conditionsBox.height
   const topUsed = 12 + Math.max(48, topLeftHeight, rightHeight)
   const overlayFits = !selected || canvasHeight === 0 || canvasHeight >= topUsed + 12 + overlayHeight + 12
-  // 左下は右上のズーム列と並ばんので、上段より広く取れる（文字拡大でも省略せず読ませる）
+  // 左下は上段のズーム列と並ばんので、上段より広く取れる（文字拡大でも省略せず読ませる）
   const bottomMaxW = bottomOverlayMaxWidth(canvasWidth)
   const [overlayWidth, setOverlayWidth] = useState(0)
   const readMoreBtn = (style: StyleProp<ViewStyle>, textStyle: StyleProp<TextStyle>, testID?: string) => selected ? (
@@ -243,37 +242,38 @@ export default function AnatomyScreen() {
           onPickPart={(p, candidates) => pickAnatomyPartByTap(p.id, candidates.map((part) => part.id))}
           onPickNothing={emptyTapBack}
         />
-        {/* 縮めず、上限の幅で折り返す。部位一覧の幅が置き場に依らんことが、表示条件の置き場を往復させん前提 */}
-        <View testID="canvas-top-left" style={styles.leftCluster} onLayout={e=>{ const h=e.nativeEvent.layout.height; if(h>0) setTopLeftHeight(h) }}>
-        <Pressable accessibilityRole="button" testID="part-selector" accessibilityLabel={selectorLabel} onPress={()=>open('parts')}
-          onLayout={e=>{ const w=e.nativeEvent.layout.width; if(w>0) setSelectorWidth(w) }}
-          style={[styles.canvasAction, styles.topAction, {maxWidth: selectorMaxW}]}>
-          <Text style={styles.stepBackText}>{selectorLabel}</Text>
-        </Pressable>
-        {beside ? conditionsBtn(null) : null}
+        {/* 上段は左から ズーム・部位一覧・表示条件。ギャップのタッチは図のパンへ通し、子の操作は個別に受け付ける */}
+        <View style={styles.topCluster} pointerEvents="box-none">
+          <View style={styles.tools} pointerEvents="box-none">
+            <IconButton
+              testID="zoom-in"
+              label={t('anatomy.zoomIn')}
+              onPress={() => setViewBox((vb) => zoomByStep(vb, 1.6, geometry.size, geometry.mask))}
+            >
+              <PlusIcon color={color.fg} size={16} />
+            </IconButton>
+            <IconButton
+              testID="zoom-out"
+              label={t('anatomy.zoomOut')}
+              onPress={() => setViewBox((vb) => zoomByStep(vb, 1 / 1.6, geometry.size, geometry.mask))}
+            >
+              <MinusIcon color={color.fg} size={16} />
+            </IconButton>
+            <IconButton testID="zoom-reset" label={t('anatomy.zoomReset')} onPress={reset}>
+              <ResetIcon color={color.fg} size={16} />
+            </IconButton>
+          </View>
+          {/* 縮めず、上限の幅で折り返す。部位一覧の幅が置き場に依らんことが、表示条件の置き場を往復させん前提 */}
+          <View testID="canvas-top-left" style={styles.leftCluster} pointerEvents="box-none" onLayout={e=>{ const h=e.nativeEvent.layout.height; if(h>0) setTopLeftHeight(h) }}>
+            <Pressable accessibilityRole="button" testID="part-selector" accessibilityLabel={selectorLabel} onPress={()=>open('parts')}
+              onLayout={e=>{ const w=e.nativeEvent.layout.width; if(w>0) setSelectorWidth(w) }}
+              style={[styles.canvasAction, styles.topAction, {maxWidth: selectorMaxW}]}>
+              <Text style={styles.stepBackText}>{selectorLabel}</Text>
+            </Pressable>
+            {beside ? conditionsBtn(null) : null}
+          </View>
         </View>
-        <View style={styles.rightCluster}>
-        <View style={styles.tools}>
-          <IconButton
-            testID="zoom-in"
-            label={t('anatomy.zoomIn')}
-            onPress={() => setViewBox((vb) => zoomByStep(vb, 1.6, geometry.size, geometry.mask))}
-          >
-            <PlusIcon color={color.fg} size={16} />
-          </IconButton>
-          <IconButton
-            testID="zoom-out"
-            label={t('anatomy.zoomOut')}
-            onPress={() => setViewBox((vb) => zoomByStep(vb, 1 / 1.6, geometry.size, geometry.mask))}
-          >
-            <MinusIcon color={color.fg} size={16} />
-          </IconButton>
-          <IconButton testID="zoom-reset" label={t('anatomy.zoomReset')} onPress={reset}>
-            <ResetIcon color={color.fg} size={16} />
-          </IconButton>
-        </View>
-        {beside ? null : conditionsBtn({maxWidth: rightBelowMaxW})}
-        </View>
+        {beside ? null : conditionsBtn([styles.rightBelow, {top: rightBelowTop(topLeftHeight), maxWidth: bottomMaxW}])}
         {selected && overlayFits ? (
           <View testID="canvas-actions" onLayout={e=>setOverlayWidth(e.nativeEvent.layout.width)} style={[styles.bottomCluster,{maxWidth: bottomMaxW}]}>
             {readMoreBtn([styles.canvasAction,styles.canvasPrimary,{maxWidth: bottomMaxW}],[styles.stepBackText,{color:color.accentFg}],'read-more')}
@@ -385,9 +385,10 @@ const styles = StyleSheet.create({
   rootWide: { flexDirection: 'row' },
   canvasWrap: { flex: 1, minHeight: 0, position: 'relative' },
   tools: { flexDirection: 'row', gap: 6 },
-  // 右の列: ズームの3つと、部位一覧の横に並ばん時の表示条件（右寄せ）。表示条件の上端は RIGHT_BELOW_TOP
-  rightCluster: { position: 'absolute', top: 12, right: 12, flexDirection: 'column', alignItems: 'flex-end', gap: 12 },
-  leftCluster: { position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'flex-start', gap: TOP_ACTION_GAP },
+  topCluster: { position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  leftCluster: { flexDirection: 'row', alignItems: 'flex-start', gap: TOP_ACTION_GAP },
+  // 部位一覧の横に並ばん時の表示条件。上端は rightBelowTop
+  rightBelow: { position: 'absolute', right: 12 },
   // 上段の2つ（部位一覧・表示条件）は横の余白を8pxに詰め、390pxで日英とも1行に並べる（#323）。
   // 縮めない（flexShrink 0）。高さは文字が折り返した時だけ48pxより伸びる
   topAction: { flexShrink: 0, height: 'auto', minHeight: 48, paddingHorizontal: 8, paddingVertical: 6 },

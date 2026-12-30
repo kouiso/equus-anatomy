@@ -13,9 +13,9 @@ jobs:
   label:
     name: PR Auto Labels
     runs-on: ubuntu-latest
-    # WHY: draft は途中状態なので付け直し対象から外す。ボット PR は既存の付与機構に任せる。
-    # draft とボット作成の PR は、API で引き直した後に prs-from-run.js が外す。
-    if: "github.event.workflow_run.event == 'pull_request' && !contains(github.event.workflow_run.actor.login, '[bot]')"
+    # WHY: bot が起点の実行に先の実行を取り消させないよう、ここでは actor を見ない。
+    #      draft とボット作成の PR は、API で引き直した後に prs-from-run.js が外す。
+    if: github.event.workflow_run.event == 'pull_request'
     permissions:
       contents: read
       pull-requests: write

@@ -17,10 +17,11 @@ jobs:
     name: Writing Format Check
     runs-on: ubuntu-latest
     # WHY: 対象は「人が書く issue/PR」。ボット作成と下書き PR は外す (#244)。
-    # 下書きとボット作成の PR は、API で引き直した後に prs-from-run.js が外す。
+    #      bot が起点の実行に先の実行を取り消させないよう、workflow_run では actor を見ない。
+    #      下書きとボット作成の PR は、API で引き直した後に prs-from-run.js が外す。
     if: |
       (github.event_name == 'issues' && !github.event.issue.pull_request && !contains(github.actor, '[bot]')) ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && !contains(github.event.workflow_run.actor.login, '[bot]'))
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
     permissions:
       contents: read
       issues: write

@@ -46,7 +46,7 @@
 ## 構成
 
 ```
-src/core/        純 TS。React も RN も DOM も import 禁止（ESLint で機械的に止めとる）
+src/core/        純 TS。React も RN も DOM も import 禁止（oxlint で機械的に止めとる）
   geometry.ts        px ⇄ viewBox、重心、flip、bbox、markerScale（逆スケール k）
   screen-to-image.ts タップ位置（コンテナ px）→ 画像 px。preserveAspectRatio meet の逆算
   hit-test.ts        点→多角形、マーカー優先の当たり判定
@@ -70,12 +70,12 @@ doc/handoff.md   これ
 ## 守るべきこと（壊すと前身と同じ事故になる）
 
 1. **座標は測定値しか入れん。** 推測で埋めん。置けんものは「未配置 N 件」と画面に出す。`pnpm validate:coords` が CI で落とす
-2. **`src/core/` に React / RN / DOM を持ち込まん。** renderer（`src/ui`）を差し替えられるのが芯の価値。ESLint が止める
+2. **`src/core/` に React / RN / DOM を持ち込まん。** renderer（`src/ui`）を差し替えられるのが芯の価値。oxlint が止める
 3. **RN でできんことは書かん。** `window` / `document` / CSS は `src/ui` `src/app` で禁止。どうしても要るなら `*.web.tsx` に隔離
 4. **マーカーは `translate(x,y) scale(k)`。** `k = markerScale(viewBox, container)`。`vector-effect` は線の太さにしか効かん
 5. **当たり判定は core がやる。** SVG の `onPress` に頼らん。点（半径 22 CSS px）→ 場所 → 多角形の順
 6. **`fill="transparent"`。** `fill="none"` は内側が当たらん
-7. **画像は静的 `import`。** `require()` は ESLint が拒む。react-native-svg の `<Image href>` に asset id を渡せば Web も native も出る
+7. **画像は静的 `import`。** `require()` は oxlint が拒む。react-native-svg の `<Image href>` に asset id を渡せば Web も native も出る
 8. **viewBox は向きの切り替えと同じレンダーで決める**（`useEffect` に置くと1フレーム前の枠で描く）
 9. **部位の選択・解除、層や深さの切替で、図の枠（`anatomy-svg`）を変えん。** 枠が動くと、押した部位が指の下から逃げる。層・向き・深さのチップは説明欄の**スクロールする中身**に置き、見出し・操作ボタンの側には置かん（そこに置くと欄が伸びて図が縮む）。欄の高さは基準 `min(200, 高さ×0.35)` から見出しと操作ボタンの分だけ伸び、上限は高さ×0.4。本文は欄の中でスクロールする。`e2e/anatomy-condition-chips.spec.ts` が見張る（2026-11-14 時点）
 
