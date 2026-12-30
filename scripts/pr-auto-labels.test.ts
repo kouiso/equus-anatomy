@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+// oxlint-disable-next-line typescript/no-require-imports
 const { labelsFor, resolveLabels } = require('../.github/script/pr-auto-labels.js') as {
   labelsFor: (headRef: string, files: string[]) => string[];
   resolveLabels: (wanted: string[], existing: string[]) => { apply: string[]; skipped: string[] };

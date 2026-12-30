@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+// oxlint-disable-next-line typescript/no-require-imports
 const { fixIssueHeadingDepth } = require('../.github/script/fix-issue-heading-depth.js') as {
   fixIssueHeadingDepth: (body: string) => { body: string; changed: boolean };
 };
