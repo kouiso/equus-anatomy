@@ -14,6 +14,8 @@ export function ChipRow<T extends string>(props: {
   wrap?: boolean
   /** 解剖画面の条件チップ用。隙間6・左右12・13px・選択中は太字。余白は呼び出し側の欄に任せ、押す高さは44pxのまま */
   compact?: boolean
+  /** compact の行に選択肢が多い時だけ左右を10に詰める。内臓の層の向き6つを390pxで1行に収める (#215) */
+  tight?: boolean
 }) {
   const chips = props.items.map((it) => {
     const disabled = it.disabled ?? false
@@ -29,7 +31,7 @@ export function ChipRow<T extends string>(props: {
         accessibilityLabel={it.label}
         disabled={disabled}
         onPress={() => props.onChange(it.id)}
-        style={[styles.chip, props.compact ? styles.chipCompact : null, visual === 'on' ? styles.chipOn : styles.chipOff, visual === 'disabled' ? styles.chipDisabled : null]}
+        style={[styles.chip, props.compact ? styles.chipCompact : null, props.tight ? styles.chipTight : null, visual === 'on' ? styles.chipOn : styles.chipOff, visual === 'disabled' ? styles.chipDisabled : null]}
       >
         <Text style={[styles.label, props.compact ? styles.labelCompact : null, props.compact && visual === 'on' ? styles.labelCompactOn : null, visual === 'on' ? styles.labelOn : styles.labelOff]}>{it.label}</Text>
       </Pressable>
@@ -69,6 +71,7 @@ const styles = StyleSheet.create({
   wrapContent: { flexWrap: 'wrap' },
   contentCompact: { gap: 6, paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0 },
   chipCompact: { paddingHorizontal: 12 },
+  chipTight: { paddingHorizontal: 10 },
   labelCompact: { fontSize: 13, letterSpacing: 0 },
   labelCompactOn: { fontWeight: '700' },
   chip: { minHeight: 44, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 8, justifyContent: 'center' },

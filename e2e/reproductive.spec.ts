@@ -14,9 +14,9 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('雌と雄は内臓の層だけで選べ、それぞれの部位が出る (#215)', async ({ page }) => {
-  // 開いた直後は筋肉の層。絵が無いので雌雄は押せない
-  await expect(chip(page, '雌')).toBeDisabled()
-  await expect(chip(page, '雄')).toBeDisabled()
+  // 開いた直後は筋肉の層。雌雄は絵が無いので向きの行に出ない
+  await expect(chip(page, '雌')).toHaveCount(0)
+  await expect(chip(page, '雄')).toHaveCount(0)
 
   await chip(page, '内臓').click()
   await chip(page, '雌').click()
@@ -47,7 +47,7 @@ test('雄の点を押すと名前と1行が出て、はたらきの空欄は出�
 
 test('図鑑から陰茎を開くと雄の図へ着地する (#215)', async ({ page }) => {
   await page.goto('/catalog/organ-penis')
-  await page.getByRole('button', { name: '解剖図で位置を見る' }).click()
+  await page.getByTestId('open-on-map').click()
   await expect(chip(page, '雄')).toBeChecked()
   await expect(page.getByTestId('marker-selected-organ-penis')).toBeVisible()
 })
@@ -55,7 +55,16 @@ test('図鑑から陰茎を開くと雄の図へ着地する (#215)', async ({ p
 test('図に無い乳腺と精管膨大部は、位置を置かない理由が図鑑に出る (#215)', async ({ page }) => {
   await page.goto('/catalog/organ-mammary-gland')
   await expect(page.getByTestId('detail-note')).toContainText('乳腺が描かれていない')
-  await expect(page.getByRole('button', { name: '解剖図で位置を見る' })).toHaveCount(0)
+  await expect(page.getByTestId('open-on-map')).toHaveCount(0)
   await page.goto('/catalog/organ-ampulla')
   await expect(page.getByTestId('detail-note')).toContainText('膨大部の範囲')
+  await expect(page.getByTestId('open-on-map')).toHaveCount(0)
+})
+
+test('390px の内臓の層では、雌雄を含む向きの6つが欄の中でスクロール無しに出る (#215)', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await chip(page, '内臓').click()
+  for (const name of ['左側望', '右側望', '正面', '後面', '雌', '雄']) await expect(chip(page, name)).toBeInViewport({ ratio: 1 })
+  const scroll = await page.getByTestId('anatomy-panel-scroll').evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }))
+  expect(scroll.scroll).toBeLessThanOrEqual(scroll.client)
 })

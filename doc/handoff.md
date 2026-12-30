@@ -8,7 +8,7 @@
 - **クイズは削除済み**（画面・タブ・`core/quiz*`・専用e2e）。覚えた/保存/既存記録は維持。理由と互換は `doc/test-spec.md`
 - **FAD 配布は OS 別のテスターグループで運用**（iOS は `equus-testers-ios`、Android は `equus-testers-android`。`.github/workflows/fad.yml` の `FAD_GROUP_*`）。個人追加は使う OS のグループにだけ入れる。旧共通グループ `beta-testers` は 2026-10-28 から配布先に使わん。移行は一度だけ手で行う: 2 つのグループを作り、`beta-testers` の各人を使う OS のグループへ先に入れてから `beta-testers` から外す（両 OS の人は両方へ）。移し終えるまで、このワークフローは流さん。iOS新規端末は UDID 登録→`provision_ios:true` 実行が必要
 - **獣医レビュー用資料**: `doc/review/2026-09-18-vet-audit/`（全52部位台帳（2026-09-18 時点の部位数）・AI修正19件・獣医判断12件。第2版=Fable盲目監査反映済み）。PBI/SBI は `doc/plan/2026-09-18-vet-review-pbi.md`
-- **座標**: 件数は `pnpm validate:coords` の出力を正とする（2026-12-23 時点、後肢の関節の下書きを足した後で 130 件配置、measured 11 / draft 119）。skin-hoof(左)は AI測定+Fable相互確認済み（`doc/review/2026-09-17-skin-hoof/`）
+- **座標**: 件数は `pnpm validate:coords` の出力を正とする（2026-12-31 時点、#215 の雌雄の図を足した後で 145 件配置、measured 11 / draft 134）。skin-hoof(左)は AI測定+Fable相互確認済み（`doc/review/2026-09-17-skin-hoof/`）
 - **試験の件数**は `pnpm test` と `pnpm e2e` の出力を正とする（2026-12-23 時点で単体 1587 件 / e2e 346 件 / 座標ゲート 緑）
 - **非対称臓器は存在側にのみ掲載**（脾臓・胃=左のみ、盲腸・肝臓=右のみ）。views は図の描画にも効く（index.tsx でフィルタ）。region に 骨盤腔 を追加済み
 
@@ -33,7 +33,7 @@
 
 | 項目 | 状態 |
 |---|---|
-| Expo SDK 57 + expo-router + react-native-svg + gesture-handler | 動いとる。4向き（左側望・右側望・正面・後面）× 4層（皮膚・筋肉・骨格・内臓） |
+| Expo SDK 57 + expo-router + react-native-svg + gesture-handler | 動いとる。4向き（左側望・右側望・正面・後面）× 4層（皮膚・筋肉・骨格・内臓）と、内臓だけの雌・雄の図（#215、Sisson 1914 の挿図） |
 | `src/core/`（計算・当たり判定・ズーム・データ） | **前身から無傷で移植**。追加は `screen-to-image.ts` の1組だけ |
 | 座標 | 件数は `pnpm validate:coords` の出力を見る（上の「2026-09-18 時点の差分」の座標の行と同じ。ここには書き写さない）。AI の下書き `source: draft` は破線で描かれる |
 | 単体テスト（Vitest） | 件数は `pnpm test` の出力を見る。緑 |
@@ -55,10 +55,10 @@ src/core/        純 TS。React も RN も DOM も import 禁止（ESLint で機
   area-map.ts        解説の region（10種）→ 図の「大まかな場所」（6つ）
   search.ts          図鑑の検索・絞り込み（読み仮名・層・場所・向き）
   mastery.ts         覚えた判定（手動マーク。過去のテスト記録 correct/wrong/streak も保持）
-  data/              structures.ts（解説。件数は `STRUCTURES` の数で、2026-12-23 時点、後肢の関節 4 件を足した後で 96 件）、kana.ts（読み仮名）、regions/{left,front,rear}.json（座標の正本）、silhouettes.json（実測マスク）
+  data/              structures.ts（解説。件数は `STRUCTURES` の数で、2026-12-31 時点、生殖器と尿道の 16 件を足した後で 112 件）、kana.ts（読み仮名）、regions/{left,front,rear,female,male}.json（座標の正本）、silhouettes.json（実測マスク）
 src/ui/          RN の部品。anatomy-canvas.tsx（react-native-svg の描画）、chip-row、part-sheet、saved-store・mastery-store（AsyncStorage）、theme
 src/app/         expo-router。(tabs)/index（解剖）、(tabs)/catalog（図鑑 + [id] 詳細）、(tabs)/saved
-assets/anatomy/  画像12枚（JPEG）。座標は画像実寸 px で、画像の SHA-256 と紐づく
+assets/anatomy/  画像14枚（JPEG。雌雄の2枚の出典は PROVENANCE.md）。座標は画像実寸 px で、画像の SHA-256 と紐づく
 scripts/         座標ゲート・シルエット抽出・切り抜き・派生・重なり率など（node、tsx で実行）
 tools/calibrator/ 単一 HTML の測定ツール（アプリ内 /calibrate は無くした）
 e2e/             Playwright。anatomy.spec.ts が本体、tools/ はスクショ用

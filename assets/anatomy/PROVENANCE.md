@@ -41,7 +41,9 @@
 
 - 同じ頁の書誌（metadata）の `possible-copyright-status` は「The Library of Congress is unaware of any copyright restrictions for this item.」
 - 1914 年の米国刊行で、米国ではパブリックドメイン
-- 著者 Sisson は 1924 年没。挿図の「After …」に出る Ellenberger（1929 年没）・Baum（1932 年没）・Leisering（1890 年没）も没後 70 年を超える。図517・518・520 は図の説明に他の出典の表示が無い
+- 著者 Sisson は 1865–1924（上の metadata の creator）。挿図の「After …」に出る人は、Ellenberger が 1848–1929（<https://www.deutsche-biographie.de/sfz13049.html>）、Baum が 1864–1932（<https://www.deutsche-biographie.de/pnd117568740.html>）、Leisering が 1820–1892（<https://onlinebooks.library.upenn.edu/webbin/who/Leisering%2c%20August%20Gottlob%20Theodor%2c%201820%2d1892>）で、いずれも没後 70 年を超える
+- 図517・518・520 は図の説明に他の出典の表示が無い。描いた人の名前は確かめていない（未確認）
+- 序文によると、Sisson は Ellenberger・Baum・Schmaltz の図を許諾を得て使っている。ここで使う根拠は当時の許諾ではなく、上の刊行年と没年
 
 | 板 | 図 | 頁（本 / PDF） | 図の説明にある出典 | 400dpi の頁画像から切り抜いた範囲（左, 上, 右, 下） | 板の上での幅 |
 |---|---|---|---|---|---|
