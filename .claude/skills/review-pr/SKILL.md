@@ -111,7 +111,7 @@ Read the actual diff yourself. Verify every finding against real code. Zero genu
    ```bash
    ${CLAUDE_SKILL_DIR}/assets/spec-fetch-coverage.sh <owner>/<repo> <pr-number>
    ```
-   exit 0 = `ALL_FETCHED` / exit 3 = `GAPS_PRESENT`。
+   exit 0 = `ALL_FETCHED` / exit 3 = `GAPS_PRESENT` / exit 1 = `FETCH_FAILED`（取得に失敗した行がある。原因を直して流し直すまで先へ進まない）。
 2. 再帰の対象は PR本文 / Issue本文 / 全コメント / 紐づく SBI / 親 PBI / 親 Issue /
    CodeRabbit スレッドとその返信、そこに出てくる URL と `repo/path/file.ts:42` 形式の
    パス参照。新しい URL・パスがゼロになるまで、最低2階層。
@@ -624,7 +624,7 @@ ${CLAUDE_SKILL_DIR}/assets/spec-fetch-coverage.sh <owner>/<repo> <pr-number>
 Its stdout **is** the coverage report — paste it verbatim. It resolves every linked issue
 (closingIssuesReferences **plus** issue URLs found in the PR body and in every comment, recursed
 2 levels), pulls each one's body and **all** its comments paginated, and lists every external URL
-it saw as `❌ 未取得`. Exit 0 = `ALL_FETCHED`, exit 3 = `GAPS_PRESENT` → Phase 1.5 is required.
+it saw as `❌ 未取得`. Exit 0 = `ALL_FETCHED`, exit 3 = `GAPS_PRESENT` → Phase 1.5 is required, exit 1 = `FETCH_FAILED` → fix the cause and re-run before going on.
 
 Writing the table by hand is banned: hand-fetching 13 linked issues is ~26 round trips, so under
 time pressure the fetch gets trimmed and the table gets written from memory of what was probably
