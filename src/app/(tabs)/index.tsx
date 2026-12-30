@@ -139,6 +139,8 @@ export default function AnatomyScreen() {
   const changeLayer = (next: Layer) => changeConditions(view, next, normalizeDepth(geometry, next, depth))
   const changeView = (next: ViewId) => changeConditions(next, layer, normalizeDepth(GEOMETRY[next], layer, depth))
   const changeDepth = (next: Depth) => changeConditions(view, layer, next)
+  // 今の層に絵が無い向き（雌・雄は内臓だけ）は出さない。押せないチップを並べると向きの行が折り返し、200px の欄に3行が収まらん (#215)
+  const viewItems = VIEWS.filter((candidate) => hasLayerPlate(GEOMETRY[candidate.id], layer)).map((candidate) => ({ ...candidate, label: t(`view.${candidate.id}`) }))
   // 部位を選んでいる間は、名前・要約・操作を先に見せる。ただし横長の右の欄は常に出す
   const showChips = wide || selected === null
   const conditionChips = showChips ? (
@@ -153,8 +155,7 @@ export default function AnatomyScreen() {
       <View style={[styles.chipGroupRow, wide ? styles.chipGroupRowStacked : null]}>
         <Text style={styles.chipGroupLabel}>{t('overlay.view')}</Text>
         <View style={[styles.chipGroupChips, wide ? styles.chipGroupChipsStacked : null]}>
-          <ChipRow wrap compact ariaLabel={t('overlay.view')} value={view} onChange={changeView}
-            items={VIEWS.map((candidate) => ({ ...candidate, label: t(`view.${candidate.id}`), disabled: !hasLayerPlate(GEOMETRY[candidate.id], layer) }))} />
+          <ChipRow wrap compact tight={viewItems.length > 4} ariaLabel={t('overlay.view')} value={view} onChange={changeView} items={viewItems} />
         </View>
       </View>
       {layerHasDepth(layer) ? (

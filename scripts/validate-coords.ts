@@ -21,7 +21,7 @@ type RegionFile = {
   parts: { id: string; layer: string; depth?: string; points: Point[]; labelAt?: Point; source?: string }[]
 }
 
-const VIEWS: View[] = ['left', 'front', 'rear']
+const VIEWS: View[] = ['left', 'front', 'rear', 'female', 'male']
 const problems: string[] = []
 const notes: string[] = []
 const fail = (m: string) => problems.push(m)

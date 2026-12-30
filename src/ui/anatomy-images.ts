@@ -3,7 +3,9 @@ import muscleFront from '../../assets/anatomy/muscle_front.jpg'
 import muscleLeft from '../../assets/anatomy/muscle_left.jpg'
 import muscleRear from '../../assets/anatomy/muscle_rear.jpg'
 import organsFront from '../../assets/anatomy/organs_front.jpg'
+import organsFemale from '../../assets/anatomy/organs_female.jpg'
 import organsLeft from '../../assets/anatomy/organs_left.jpg'
+import organsMale from '../../assets/anatomy/organs_male.jpg'
 import organsRear from '../../assets/anatomy/organs_rear.jpg'
 import skeletonFront from '../../assets/anatomy/skeleton_front.jpg'
 import skeletonLeft from '../../assets/anatomy/skeleton_left.jpg'
@@ -15,7 +17,7 @@ import skinRear from '../../assets/anatomy/skin_rear.jpg'
 /**
  * core は画像を文字列（"/anatomy/xxx.jpg"）でしか持たん。
  * バンドラの解決はここでだけやる。core に置くと Node のテストと座標検証が壊れる。
- * 12枚を列挙しとるのは、動的 import が Metro で通らんから。
+ * 14枚を列挙しとるのは、動的 import が Metro で通らんから。
  */
 const ANATOMY_IMAGES: Readonly<Record<string, ImageSourcePropType>> = {
   '/anatomy/skin_left.jpg': skinLeft,
@@ -30,6 +32,8 @@ const ANATOMY_IMAGES: Readonly<Record<string, ImageSourcePropType>> = {
   '/anatomy/muscle_rear.jpg': muscleRear,
   '/anatomy/skeleton_rear.jpg': skeletonRear,
   '/anatomy/organs_rear.jpg': organsRear,
+  '/anatomy/organs_female.jpg': organsFemale,
+  '/anatomy/organs_male.jpg': organsMale,
 }
 
 /** 対応する絵が無い src は undefined。黙って別の絵を出さん（core の方針と同じ）。 */

@@ -15,6 +15,8 @@ const REGION_TO_AREA: Readonly<Record<string, string>> = {
   胸腔: 'trunk',
   腹腔: 'trunk',
   骨盤腔: 'trunk',
+  鼠径部: 'trunk',
+  外部生殖器: 'trunk',
   後躯: 'hind',
   後肢: 'hind',
   尾: 'tail',

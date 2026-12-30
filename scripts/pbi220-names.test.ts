@@ -14,10 +14,12 @@ const ids = review.rows.map((row) => row.id)
 
 describe('#220 原典検収後の名称・入力互換・非変更範囲', () => {
   it('96 IDの順序・層・深さ・領域・向きを変えず、対象外88項目を保持する', () => {
-    expect(STRUCTURES.map((entry) => entry.id)).toEqual(baseline.ids)
-    expect(STRUCTURES).toHaveLength(96)
-    expect(STRUCTURES.map(({ id, layer, depth, region, views }) => ({ id, layer, depth, region, views }))).toEqual(baseline.structuralMetadata)
-    expect(digest(JSON.stringify(STRUCTURES.filter((entry) => !ids.includes(entry.id))))).toBe(baseline.otherStructuresSha256)
+    // #220 の後に足した部位（#215 の生殖器と尿道）は対象外。当時の96件が順序ごと変わらんことを見る
+    const kept = STRUCTURES.filter((entry) => baseline.ids.includes(entry.id))
+    expect(kept.map((entry) => entry.id)).toEqual(baseline.ids)
+    expect(kept).toHaveLength(96)
+    expect(kept.map(({ id, layer, depth, region, views }) => ({ id, layer, depth, region, views }))).toEqual(baseline.structuralMetadata)
+    expect(digest(JSON.stringify(kept.filter((entry) => !ids.includes(entry.id))))).toBe(baseline.otherStructuresSha256)
   })
 
   it('名称原典のレビューで図版・座標を変えない', () => {

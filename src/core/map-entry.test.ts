@@ -141,14 +141,18 @@ describe('canOpenOnMap（#63 回帰）', () => {
     }
   })
 
-  it(`それ以外の${STRUCTURES.length - 5}部位（全${STRUCTURES.length}件から位置未登録の5件を除く）は全部 true（入口を消しすぎとらん）`, () => {
+  it(`それ以外の${STRUCTURES.length - 7}部位（全${STRUCTURES.length}件から位置未登録の7件を除く）は全部 true（入口を消しすぎとらん）`, () => {
     const closed = STRUCTURES.filter((s) => !canOpenOnMap(s)).map((s) => s.id)
     expect(closed.sort()).toEqual([
       'muscle-iliopsoas',
       'muscle-infraspinatus',
       'muscle-subclavius',
       'muscle-supraspinatus',
+      // 凡例や図中の文字で範囲を指せない（#215）
+      'organ-ampulla',
       'organ-cecum',
+      // 牝馬の図に描かれていない（#215）
+      'organ-mammary-gland',
     ])
   })
 })

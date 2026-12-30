@@ -140,7 +140,7 @@ export default function Overlay() {
 
         {params.kind === 'parts' ? (
           <>
-            {!area ? (
+            {!area && geometry.areas.length > 0 ? (
               <>
                 <Text style={styles.title}>{t('overlay.areas')}</Text>
                 {geometry.areas.map((candidate) => {

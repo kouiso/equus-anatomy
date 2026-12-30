@@ -309,6 +309,15 @@ describe('focusAnatomyPart（直URL ?part= が通る入口）', () => {
     })
   })
 
+  it('場所の区分が無い雌雄の板へは、場所を持たずに着地する（#215）', async () => {
+    const { mod, read } = await load()
+    mod.focusAnatomyPart('organ-testis')
+    expect(read()).toMatchObject({ view: 'male', layer: 'organs', selectedPartId: 'organ-testis', areaId: null, zoom: expect.any(Object) })
+    // 尿道は雌雄の両方にある。宣言の先頭（雌）へ着地する
+    mod.focusAnatomyPart('organ-urethra')
+    expect(read()).toMatchObject({ view: 'female', selectedPartId: 'organ-urethra', areaId: null })
+  })
+
   it('位置未登録の臓器（盲腸）は図形が無いので zoom は null。向きは対応する右側望（盲腸は右だけ）', async () => {
     const { mod, read } = await load()
     mod.focusAnatomyPart('organ-cecum')

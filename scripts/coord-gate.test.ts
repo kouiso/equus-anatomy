@@ -19,8 +19,8 @@ const square = (cx: number, cy: number, r = 34): Point[] => [
 ]
 
 describe('シルエット抽出', () => {
-  it('12枚すべてでマスクが取れとる', () => {
-    expect(sil.entries.length).toBe(12)
+  it('14枚すべてでマスクが取れとる', () => {
+    expect(sil.entries.length).toBe(14)
     for (const e of sil.entries) expect(e.mask.length).toBeGreaterThan(100)
   })
 
@@ -107,7 +107,7 @@ describe('点のアンカー', () => {
 })
 
 describe('実データ', () => {
-  const VIEWS = ['left', 'front', 'rear'] as const
+  const VIEWS = ['left', 'front', 'rear', 'female', 'male'] as const
   type RegionFile = {
     size: { w: number; h: number }
     measuredOn: string
