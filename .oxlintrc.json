@@ -1,0 +1,343 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "react"
+  ],
+  "jsPlugins": [
+    {
+      "name": "eslint-js",
+      "specifier": "oxlint-plugin-eslint"
+    }
+  ],
+  "categories": {
+    "correctness": "off"
+  },
+  "options": {
+    "reportUnusedDisableDirectives": "warn"
+  },
+  "env": {
+    "builtin": true
+  },
+  "ignorePatterns": [
+    "/dist/",
+    "node_modules/",
+    "/coverage/",
+    "/playwright-report/",
+    "/test-results/",
+    "/.expo/",
+    "/expo-env.d.ts",
+    "/cf-token.mjs",
+    "/cf-token2.mjs",
+    "/cf-token3.mjs"
+  ],
+  "rules": {
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-array-constructor": "error",
+    "typescript/no-duplicate-enum-values": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-extra-non-null-assertion": "error",
+    "typescript/no-misused-new": "error",
+    "typescript/no-namespace": "error",
+    "typescript/no-non-null-asserted-optional-chain": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/no-this-alias": "error",
+    "typescript/no-unnecessary-type-constraint": "error",
+    "typescript/no-unsafe-declaration-merging": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/no-unused-expressions": "error",
+    "typescript/no-wrapper-object-types": "error",
+    "typescript/prefer-as-const": "error",
+    "typescript/prefer-namespace-keyword": "error",
+    "typescript/triple-slash-reference": "error",
+    "for-direction": "error",
+    "no-async-promise-executor": "error",
+    "no-case-declarations": "error",
+    "no-compare-neg-zero": "error",
+    "no-cond-assign": "error",
+    "no-constant-binary-expression": "error",
+    "no-constant-condition": "error",
+    "no-control-regex": "error",
+    "no-debugger": "error",
+    "no-delete-var": "error",
+    "no-dupe-else-if": "error",
+    "no-duplicate-case": "error",
+    "no-empty": "error",
+    "no-empty-character-class": "error",
+    "no-empty-pattern": "error",
+    "no-empty-static-block": "error",
+    "no-ex-assign": "error",
+    "no-extra-boolean-cast": "error",
+    "no-fallthrough": "error",
+    "no-global-assign": "error",
+    "no-invalid-regexp": "error",
+    "no-irregular-whitespace": "error",
+    "no-loss-of-precision": "error",
+    "no-misleading-character-class": "error",
+    "no-nonoctal-decimal-escape": "error",
+    "no-prototype-builtins": "error",
+    "no-regex-spaces": "error",
+    "no-self-assign": "error",
+    "no-shadow-restricted-names": "error",
+    "no-sparse-arrays": "error",
+    "no-unassigned-vars": "error",
+    "no-unexpected-multiline": "error",
+    "no-unsafe-finally": "error",
+    "no-unsafe-optional-chaining": "error",
+    "no-unused-labels": "error",
+    "no-unused-private-class-members": "error",
+    "no-useless-assignment": "error",
+    "no-useless-backreference": "error",
+    "no-useless-catch": "error",
+    "no-useless-escape": "error",
+    "preserve-caught-error": "error",
+    "require-yield": "error",
+    "use-isnan": "error",
+    "valid-typeof": "error",
+    "eslint-js/no-octal": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/*.{js,mjs,cjs}"
+      ],
+      "rules": {
+        "constructor-super": "error",
+        "getter-return": "error",
+        "no-class-assign": "error",
+        "no-const-assign": "error",
+        "no-dupe-class-members": "error",
+        "no-dupe-keys": "error",
+        "no-func-assign": "error",
+        "no-import-assign": "error",
+        "no-new-native-nonconstructor": "error",
+        "no-obj-calls": "error",
+        "no-redeclare": [
+          "error",
+          {
+            "builtinGlobals": true
+          }
+        ],
+        "no-setter-return": "error",
+        "no-this-before-super": "error",
+        "no-undef": "error",
+        "no-unreachable": "error",
+        "no-unsafe-negation": "error",
+        "no-with": "error",
+        "no-unused-vars": [
+          "error",
+          {
+            "vars": "all",
+            "args": "after-used",
+            "caughtErrors": "all",
+            "ignoreRestSiblings": false,
+            "varsIgnorePattern": "^$",
+            "argsIgnorePattern": "^$",
+            "caughtErrorsIgnorePattern": "^$",
+            "destructuredArrayIgnorePattern": "^$"
+          }
+        ],
+        "eslint-js/no-dupe-args": "error"
+      }
+    },
+    {
+      "files": [
+        "**/*.{ts,tsx}"
+      ],
+      "env": {
+        "browser": true
+      },
+      "rules": {
+        "typescript/consistent-type-imports": "error",
+        "no-var": "error",
+        "prefer-const": "error",
+        "prefer-rest-params": "error",
+        "prefer-spread": "error",
+        "react/error-boundaries": "error",
+        "react/exhaustive-deps": "warn",
+        "react/globals": "error",
+        "react/immutability": "error",
+        "react/incompatible-library": "warn",
+        "react/preserve-manual-memoization": "error",
+        "react/purity": "error",
+        "react/refs": "error",
+        "react/rules-of-hooks": "error",
+        "react/set-state-in-effect": "error",
+        "react/set-state-in-render": "error",
+        "react/static-components": "error",
+        "react/unsupported-syntax": "warn",
+        "react/use-memo": "error",
+        "no-console": [
+          "error",
+          {
+            "allow": [
+              "warn",
+              "error"
+            ]
+          }
+        ],
+        "no-unused-vars": [
+          "error",
+          {
+            "vars": "all",
+            "args": "after-used",
+            "caughtErrors": "all",
+            "ignoreRestSiblings": false,
+            "varsIgnorePattern": "^$",
+            "argsIgnorePattern": "^_",
+            "caughtErrorsIgnorePattern": "^$",
+            "destructuredArrayIgnorePattern": "^$"
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/core/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "window",
+            "message": "core/ は DOM 非依存。renderer 側でやる"
+          },
+          {
+            "name": "document",
+            "message": "core/ は DOM 非依存。renderer 側でやる"
+          },
+          {
+            "name": "navigator",
+            "message": "core/ は DOM 非依存。renderer 側でやる"
+          },
+          {
+            "name": "localStorage",
+            "message": "core/ は DOM 非依存。renderer 側でやる"
+          },
+          {
+            "name": "SVGElement",
+            "message": "core/ は DOM 非依存。renderer 側でやる"
+          },
+          {
+            "name": "DOMPoint",
+            "message": "core/ は DOM 非依存。renderer 側でやる"
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "react",
+                  "react-dom",
+                  "react/*",
+                  "react-dom/*",
+                  "**/react/**",
+                  "**/react-dom/**",
+                  "react/**",
+                  "react-dom/**"
+                ],
+                "message": "core/ は React 非依存"
+              },
+              {
+                "group": [
+                  "**/ui/**",
+                  "../ui/*",
+                  "**/app/**",
+                  "../app/*"
+                ],
+                "message": "core/ は renderer（ui/・app/）に依存せん（依存の向きは逆）"
+              },
+              {
+                "group": [
+                  "expo-router",
+                  "expo-router/*",
+                  "**/expo-router/**",
+                  "expo-router/**"
+                ],
+                "message": "core/ はルータに依存せん"
+              },
+              {
+                "group": [
+                  "react-native",
+                  "react-native/*",
+                  "react-native-*",
+                  "expo",
+                  "expo-*",
+                  "@expo/*",
+                  "**/react-native/**",
+                  "react-native/**",
+                  "**/react-native-*/**",
+                  "**/expo/**",
+                  "**/expo-*/**",
+                  "@expo/**"
+                ],
+                "message": "core/ は RN にも依存せん。renderer を差し替えられるのが芯の価値"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "tools/calibrator/**/*.js"
+      ],
+      "env": {
+        "browser": true
+      },
+      "rules": {
+        "no-undef": "off",
+        "no-unused-vars": "off",
+        "no-console": "off"
+      }
+    },
+    {
+      "files": [
+        "scripts/**/*.ts",
+        "scripts/**/*.mjs",
+        "*.config.ts",
+        "*.config.mjs",
+        "e2e/**/*.ts",
+        ".github/script/**/*.js",
+        ".github/ci/**/*.mjs"
+      ],
+      "env": {
+        "node": true
+      },
+      "rules": {
+        "no-console": "off"
+      }
+    },
+    {
+      "files": [
+        ".github/script/**/*.js"
+      ],
+      "env": {
+        "commonjs": true
+      },
+      "rules": {
+        "typescript/no-require-imports": "off"
+      }
+    },
+    {
+      "files": [
+        ".maestro/**/*.js"
+      ],
+      "globals": {
+        "console": "readonly",
+        "http": "readonly",
+        "json": "readonly",
+        "output": "writable",
+        "WORKER": "readonly",
+        "TOKEN": "readonly",
+        "CHECK": "readonly"
+      },
+      "rules": {
+        "no-console": "off"
+      }
+    }
+  ]
+}

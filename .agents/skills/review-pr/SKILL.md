@@ -1709,6 +1709,12 @@ subagent へ渡す prompt にはこの節を貼る。
    - SQLインジェクション・XSSの脆弱性
    - 認証・認可チェックの漏れ
 
+### lint が持たない検査（oxlint）
+
+- React Compiler の設定の検査（ESLint の部品でいう `react-hooks/config` と `react-hooks/gating`）は oxlint に無い。
+  差分が React Compiler の設定（`reactCompiler`・babel の設定・`'use memo'` の指定・gating）を足す時は、
+  設定の名前と値が公式の仕様にあるかを読んで確かめる。無い名前・型の違う値があれば指摘する。
+
 ### 後方互換・リリース順チェック（旧クライアント影響）
 
 サーバー側の契約変更を含む差分では**必ず**確認：

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+// oxlint-disable-next-line typescript/no-require-imports
 const { checkBody } = require('../.github/script/writing-format-check.js') as {
   checkBody: (kind: 'issue' | 'pr', body: string) => { ok: boolean; reasons: string[] };
 };
