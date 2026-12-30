@@ -32,24 +32,35 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         with:
           script: |
-            const { hasValidReference } = require('./.github/script/pr-closes-check.js');
+            const { hasValidReference, hasForbiddenOptOut } = require('./.github/script/pr-closes-check.js');
+
+            if (hasForbiddenOptOut(process.env.PR_BODY)) {
+              core.setFailed(
+                [
+                  'PR 本文に使えない「閉じない」宣言があります。',
+                  '',
+                  'SBI を片付ける PR は `Closes #123`、PBI は `Refs #123` と書いてください。',
+                  '閉じられない事情があるなら、SBI の切り方か PR の中身が足りない合図です。同じ PR の中で埋めてください。',
+                ].join('\n'),
+              );
+              return;
+            }
 
             if (hasValidReference(process.env.PR_BODY)) {
-              core.info('OK: PR 本文に有効なクローズ参照、またはNo-Closeがあります。');
+              core.info('OK: PR 本文に Closes か Refs の参照があります。');
               return;
             }
 
             core.setFailed(
               [
-                'PR 本文に Issue を自動クローズする参照が見つかりません。',
+                'PR 本文に Issue への参照が見つかりません。',
                 '',
-                '以下のいずれかの形式で記載してください:',
+                'SBI を片付ける PR は、以下のいずれかの形式で記載してください:',
                 '  - 同一リポ: `Closes #123`',
                 '  - 別リポ:   `Closes owner/repo#123`',
                 '',
-                '`Refs #123` のようなキーワード無し参照ではマージ時に Issue が自動クローズされません。',
-                'このPRが意図的に何もクローズしない場合は、理由付きで`No-Close: <理由>`を本文に書いてください。',
+                'PBI（仕様の親）は PR で閉じず、`Refs #123` と書きます。',
                 '番号のない `Closes #` のようなプレースホルダも不合格です。',
-                'クローズ対象が無い作業中の PR は Draft にするとこのチェックはスキップされます。',
               ].join('\n'),
             );
+

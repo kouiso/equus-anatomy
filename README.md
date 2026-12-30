@@ -161,7 +161,7 @@ pnpm build:calibrator            # 左側望・正面・後面の画像12枚と�
 ## 構成
 
 ```
-src/core/    ← 純 TS。DOM も React も RN も import せん（ESLint で機械的に禁止）
+src/core/    ← 純 TS。DOM も React も RN も import せん（oxlint で機械的に禁止）
   geometry / hit-test / zoom / screen-to-image / label-layout / types / data
 src/ui/      ← react-native-svg のキャンバス、チップ、部位シート、保存ストア、テーマ
 src/app/     ← expo-router の画面。(tabs)/ に 図鑑・解剖・保存、catalog/[id] は図鑑タブの中

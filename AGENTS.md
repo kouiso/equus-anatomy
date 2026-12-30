@@ -17,6 +17,7 @@
 - 座標には出どころ（`source`: `measured` / `draft`）を必ず持たせる。測った座標と AI が引いた下書きを混ぜない。`pnpm validate:coords` が機械で担保する
 - コメントとドキュメントは日本語。コミット件名は英語の Conventional Commits
 - `main` へ直接 push しない。ブランチを切って PR を出す
+- SBI（作業の単位）を片付ける PR の本文には `Closes #番号`、PBI（仕様の親）には `Refs #番号` を書く。`No-Close`・`KEEP OPEN` のような「閉じない宣言」は書かない。閉じられない事情は SBI の切り方か PR の中身が足りない合図なので、同じ PR の中で埋める
 - 秘密情報・認証情報は置かない（CI に secret-scan（gitleaks）がある）
 - UI を直したら、直した画面の前後を同じ条件で撮って PR に貼る
 

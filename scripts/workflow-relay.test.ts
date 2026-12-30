@@ -11,7 +11,7 @@ const rootRequire = createRequire(path.join(root, 'package.json'));
 const dir = path.join(root, '.github/workflows');
 
 type Step = { uses?: string; run?: string; with?: { script?: string; ref?: string; repository?: string } };
-type Job = { permissions?: unknown; steps?: Step[] };
+type Job = { if?: string; permissions?: unknown; steps?: Step[] };
 type Workflow = {
   name?: string;
   on: string | string[] | Record<string, unknown>;
@@ -64,6 +64,12 @@ describe('workflow の静的ガード', () => {
         }
       }
     }
+  });
+
+  it('relay の job 条件は bot が起点でも前の実行を残す', () => {
+    expect(load('pr-auto-labels.yml').jobs.label?.if).toBe("github.event.workflow_run.event == 'pull_request'");
+    expect(load('writing-format-check.yml').jobs.check?.if).toContain('workflow_run');
+    expect(load('writing-format-check.yml').jobs.check?.if).not.toContain('workflow_run.actor');
   });
 
   it('relay の concurrency は issue と PR で別の鍵になる', () => {

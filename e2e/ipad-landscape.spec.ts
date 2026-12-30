@@ -81,7 +81,7 @@ for (const vp of LANDSCAPES) {
       await expect(page.getByText('右側望 · 内臓', { exact: true })).toBeVisible()
       await expect(page.getByTestId('anatomy-image')).toBeVisible()
 
-      // ズームの操作ボタンは右パネルに隠れない位置（図の右上）にある
+      // ズームの操作ボタンは右パネルに隠れない位置（図の左上）にある
       const panelBox = (await page.getByTestId('anatomy-panel').boundingBox())!
       for (const id of ['zoom-in', 'zoom-out', 'zoom-reset']) {
         const box = (await page.getByTestId(id).boundingBox())!

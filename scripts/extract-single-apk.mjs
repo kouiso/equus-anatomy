@@ -45,7 +45,7 @@ function fail(msg) {
 /** ZIP 項目名が安全か（展開先の外・端末・別名で書き込まれん形だけ通す）。 */
 function badName(name) {
   if (name.length === 0 || name.length > 4096) return '名前が空か長すぎる'
-  // eslint-disable-next-line no-control-regex -- 制御文字を含む項目名を落とすのがこの検査の仕事
+  // oxlint-disable-next-line no-control-regex -- 制御文字を含む項目名を落とすのがこの検査の仕事
   if (/[\x00-\x1F\x7F]/.test(name)) return '制御文字（改行・NUL など）を含む'
   if (name.includes('\\')) return 'バックスラッシュを含む'
   if (name.startsWith('/') || /^[A-Za-z]:/.test(name)) return '絶対パス'

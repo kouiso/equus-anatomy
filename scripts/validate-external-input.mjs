@@ -19,13 +19,13 @@ const RE_ARTIFACT_ID = /^\d{1,20}$/
 // Firebase の Android app id は 1:<project番号>:android:<16進の採番>
 const RE_FIREBASE_APP_ID = /^\d+:\d+:android:[0-9a-fA-F]{8,64}$/
 // 制御文字は改行とタブだけ許す（terminal escape・CR・NUL・DEL は落とす）
-// eslint-disable-next-line no-control-regex -- 制御文字を検査するのがこのファイルの仕事
+// oxlint-disable-next-line no-control-regex -- 制御文字を検査するのがこのファイルの仕事
 const RE_BAD_CONTROL = /[\x00-\x08\x0B-\x1F\x7F]/
 // git ref に使えない文字（git check-ref-format --branch と同じ系統）と制御文字
-// eslint-disable-next-line no-control-regex -- 制御文字を検査するのがこのファイルの仕事
+// oxlint-disable-next-line no-control-regex -- 制御文字を検査するのがこのファイルの仕事
 const RE_BAD_REF_CHAR = /[\x00-\x1F\x7F ~^:?*[\]\\]/
 // 制御文字を全部落とす版（パスや ID など改行も許されない値用）
-// eslint-disable-next-line no-control-regex -- 制御文字を検査するのがこのファイルの仕事
+// oxlint-disable-next-line no-control-regex -- 制御文字を検査するのがこのファイルの仕事
 const RE_ANY_CONTROL = /[\x00-\x1F\x7F]/
 
 function fail(what, detail) {
