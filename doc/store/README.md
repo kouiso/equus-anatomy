@@ -29,7 +29,7 @@
 |---|---|---|
 | FAD | 下の「Google の認証」と、Firebase に登録した `com.equus_anatomy.app`（Android）・`com.equus-anatomy.app`（iOS） | ビルドの前に止まる |
 | Google Play 内部テスト | 下の「初回だけ人がやること」と、GitHub の変数 `PLAY_RELEASE_STATUS` | 変数が空なら warning を出して飛ばす（AAB は artifact に残る） |
-| TestFlight 内部テスト | App Store Connect の `com.equus-anatomy.app` の枠（API では作れない） | warning を出して飛ばす |
+| TestFlight 内部テスト | App Store Connect の `com.equus-anatomy.app` の枠（API では作れない）と App Store 用の profile。届くには TestFlight の内部テストのグループも要る（「自動配信」を入れて作り、テスターを足す） | 枠か profile が無ければ warning を出して飛ばす。グループが無い時は、送れてもテスターには届かない |
 
 `PLAY_RELEASE_STATUS` は、Play Console にアプリを作って最初の1本を上げたら `draft`、Play の初期設定が終わったら `completed` にする。
 初期設定が終わるまで API が `draft`（下書き）しか受け付けないため。`completed` にすると、内部テスターへそのまま届く。

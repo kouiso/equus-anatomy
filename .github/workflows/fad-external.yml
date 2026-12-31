@@ -23,6 +23,19 @@ concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  # artifact を落とすため
+  actions: read
+  # Google に身分証を見せるため
+  id-token: write
+
+env:
+  # 鍵は持たない。GitHub が発行する短い身分証を、Google がその場で確かめる（doc/store/README.md）。
+  # 下の2つは名前で、秘密ではない
+  GOOGLE_WIF_PROVIDER: projects/318538396032/locations/global/workloadIdentityPools/github/providers/github
+  GOOGLE_DELIVERY_ACCOUNT: app-delivery@equus-anatomy.iam.gserviceaccount.com
+
 jobs:
   upload:
     name: APK -> Firebase App Distribution

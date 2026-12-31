@@ -87,20 +87,29 @@ platform :ios do
     # stg はストアに出さないので AdHoc だけ
     types = ["adhoc"]
     types << "appstore" if options[:appstore] == true && !stg
-    profiles = types.to_h do |type|
-      match(
-        type: type,
-        app_identifier: app_id,
-        git_url: MATCH_GIT_URL,
-        git_branch: MATCH_GIT_BRANCH,
-        team_id: TEAM_ID,
-        readonly: !provision,
-        # 端末の一覧を持つのは AdHoc の profile だけ
-        force_for_new_devices: provision && type == "adhoc",
-      )
+    profiles = {}
+    types.each do |type|
+      begin
+        match(
+          type: type,
+          app_identifier: app_id,
+          git_url: MATCH_GIT_URL,
+          git_branch: MATCH_GIT_BRANCH,
+          team_id: TEAM_ID,
+          readonly: !provision,
+          # 端末の一覧を持つのは AdHoc の profile だけ
+          force_for_new_devices: provision && type == "adhoc",
+        )
+      rescue FastlaneCore::Interface::FastlaneError => e
+        # App Store 用がまだ無いだけなら、FAD への配布は続ける。ほかの失敗は止める
+        raise unless type == "appstore" && e.message.include?("No matching provisioning profiles found")
+        puts "::warning::App Store 用の profile が無いので TestFlight へは送らない（provision_ios=true と stores=true で1回流すと作られる）"
+        delivery_summary("TestFlight: 送っていない（App Store 用の profile が無い）")
+        next
+      end
       name = ENV["sigh_#{app_id}_#{type}_profile-name"]
       UI.user_error!("match が #{type} の profile 名を返さんかった") if name.to_s.empty?
-      [type, name]
+      profiles[type] = name
     end
 
     repo_root = File.expand_path("..", __dir__)
@@ -125,7 +134,7 @@ platform :ios do
       "adhoc" => ["ad-hoc", "equus-anatomy.ipa"],
       "appstore" => ["app-store", "equus-anatomy-appstore.ipa"],
     }
-    types.each_with_index do |type, index|
+    profiles.each_key.with_index do |type, index|
       export_method, output_name = outputs[type]
       gym(
         workspace: workspace,

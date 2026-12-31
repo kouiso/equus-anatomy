@@ -21,6 +21,7 @@ on:
     paths:
       - src/**
       - '!src/**/*.test.ts'
+      - '!src/**/*.web.*'
       - assets/**
       - patches/**
       - app.json
@@ -355,7 +356,7 @@ jobs:
           retention-days: 14
 
       - name: Send to TestFlight (internal testers)
-        if: env.TO_STORES == 'true'
+        if: env.TO_STORES == 'true' && hashFiles('build/ios/equus-anatomy-appstore.ipa') != ''
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
