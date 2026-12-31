@@ -7,36 +7,29 @@ description: Use before adding, removing, or changing any tester in Firebase App
 
 ## This repo
 
-リポジトリ: kouiso/equus-anatomy（EQUUS）。見た物: `.github/workflows/fad.yml`・`fad-external.yml`・
-`fad-testers-watch.yml`・`r2-flutter-build.yml`・`ios-device-sync.yml`、`scripts/check-fad-config.sh`、
-`fastlane/Fastfile`、`app.json`・`app.config.ts`、`doc/stg-distribution.md`、過去の `fad.yml` 実行ログ。
+リポジトリ: kouiso/equus-anatomy（EQUUS）。見る物: `scripts/fad-target.mjs`（環境ごとのグループと、
+アプリの引き方の正本）・`app.json`・`app.config.ts`・`.github/workflows/` の `deliver.yml`・
+`fad-external.yml`・`fad-testers-watch.yml`・`r2-flutter-build.yml`・`ios-device-sync.yml`・`doc/stg-distribution.md`。
 
 | 環境 | Firebase プロジェクト | OS | FAD アプリ（パッケージ名。`--app` に渡す app id ではない） | テスターグループ |
 | --- | --- | --- | --- | --- |
-| prod | `equus-anatomy`（番号 `318538396032`） | Android | `android:jp.co.ritmo.equusanatomy`（app id の全体は secret `FIREBASE_ANDROID_APP_ID`。ログでは伏せ字のため `unknown`） | `equus-testers-android` |
-| prod | `equus-anatomy`（番号 `318538396032`。`ios-device-sync.yml` の `FAD_PROJECT_NUMBER`） | iOS | `ios:jp.co.ritmo.equusanatomy`（全体は secret `FIREBASE_IOS_APP_ID`。`unknown`） | `equus-testers-ios` |
-| stg | `equus-anatomy`（prod と同じ） | Android | `android:jp.co.ritmo.equusanatomy.stg`（全体は secret `FIREBASE_ANDROID_APP_ID_STG`。`unknown`） | `stg-testers`（両 OS 共通） |
-| stg | `equus-anatomy`（prod と同じ） | iOS | `ios:jp.co.ritmo.equusanatomy.stg`（全体は secret `FIREBASE_IOS_APP_ID_STG`。`unknown`） | `stg-testers`（両 OS 共通） |
+| prod | `equus-anatomy`（番号 `318538396032`） | Android | `android:com.equusanatomy.app` | `equus-testers-android` |
+| prod | `equus-anatomy`（番号 `318538396032`。`ios-device-sync.yml` の `FAD_PROJECT_NUMBER`） | iOS | `ios:com.equusanatomy.app` | `equus-testers-ios` |
+| stg | `equus-anatomy`（prod と同じ） | Android | `android:com.equusanatomy.app.stg` | `stg-testers`（両 OS 共通） |
+| stg | `equus-anatomy`（prod と同じ） | iOS | `ios:com.equusanatomy.app.stg` | `stg-testers`（両 OS 共通） |
 
 - 環境は prod と stg の 2 つある。「環境は 1 つ」という近道はこの repo では使わない。依頼文に環境が書かれていなければ `?` として聞く。
-- 環境・グループの切り替えは `fad.yml` の `target` 入力（`prod` / `stg`）と、`FAD_GROUP_ANDROID`・`FAD_GROUP_IOS`・`FAD_GROUP_STG` で決まる。作り方と回し方は `doc/stg-distribution.md`。
+- 環境は `deliver.yml` の `target` 入力（`prod` / `stg`）で決まり、グループは `scripts/fad-target.mjs` の `GROUPS` にある。main に入った変更は prod へ自動で届く。作り方と回し方は `doc/stg-distribution.md`。
 - stg グループは両 OS 共通。stg に入れた人には iOS と Android の両方の stg リリースが届く。片方だけにしたいと言われたら、グループを足さずに聞く。
-- プロジェクト ID とアプリ名は、過去の `fad.yml` 実行ログから取った（Firebase CLI が
-  `console.firebase.google.com/project/<id>/appdistribution/app/<os>:<package>` を出す）。
-  stg アプリへの配布は 2026-10-11 の実行（Android run 38142104191、iOS run 38143595859）、
-  本番アプリへの配布はそれ以外の実行（iOS の最新は 2026-10-26）に残っている。
-  2026-10-11 の stg 配布は、削除済みの `develop` ブランチの旧 workflow から出た物。今の main の `fad.yml`（`target=stg`、
-  secret `*_STG`）はまだ 1 回も実行されておらず、`*_STG` の secret が stg アプリを指すかは未確認（`doc/stg-distribution.md` の残件）。
 - 表の `android:…` / `ios:…` はコンソールの URL に出るパッケージ名で、FAD の app id（`1:318538396032:android:<英数字>` の形）ではない。
-  コマンドの `--app` にこれを渡さない。app id は secret から workflow が解決する。
-- app id の後半は secret で伏せ字、`google-services.json` も repo に無いため `unknown` のまま。
-  探した場所: 上の workflow、過去の実行ログ、`fastlane/Fastfile`、`app.json`、`app.config.ts`、repo 全体の grep。
-- `r2-flutter-build.yml` uploads a second, unrelated app (R2 Gallery, Android, app
-  `1:380147062326:android:5a77ec11925136089c2a97`) with `--testers kouiso@ritmo.co.jp` only.
+  コマンドの `--app` にこれを渡さない。app id は `scripts/fad-app.mjs` が Firebase に聞いて引く。
+- 2026-12 に ID を `jp.co.ritmo.equusanatomy` から変えた。Firebase には古い ID のアプリも残っている。新しく人を入れるのは表の ID の方だけ。
+- `r2-flutter-build.yml` uploads a second, unrelated app (R2 Gallery, Android, Firebase
+  project `r2-gallery-c0ca`) with `--testers kouiso@ritmo.co.jp` only.
   `fad-external.yml` is also fixed to kouiso. Never mix these apps with EQUUS.
 - `fad-testers-watch.yml` reports testers outside its allow list. Read it before adding anyone, and do not
   make it fail.
-- グループ名は `fad.yml`（`FAD_GROUP_ANDROID`・`FAD_GROUP_IOS`・`FAD_GROUP_STG`）から取る。人を足す前に、FAD 本体でグループが実在するかを確かめる。
+- グループ名は `scripts/fad-target.mjs` の `GROUPS` から取る。人を足す前に、FAD 本体でグループが実在するかを確かめる。
 
 kouiso states invites precisely. Past failures came from the AI reading them loosely, not from his wording:
 a tester was put on the stg (test) group as well as prod, opened the look-alike STG app, and got stuck

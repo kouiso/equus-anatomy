@@ -17,9 +17,22 @@
 
 | 経路 | ワークフロー | 何をするか | 外へ送るか |
 |---|---|---|---|
-| FAD（社内テスター） | `fad.yml` | APK / AdHoc IPA を作って FAD へ | FAD へ配布 |
-| TestFlight | `ios-testflight.yml` | App Store 署名 IPA を作って TestFlight へ | TestFlight へアップロード（Beta App Review 提出は入力で明示した時だけ） |
+| **自動の配布** | **`deliver.yml`** | アプリに入る物が変わって main に入ると、APK / AAB / IPA を作る | FAD・Google Play 内部テスト・TestFlight 内部テスト。審査と一般公開はしない |
+| TestFlight の外部テスト | `ios-testflight.yml` | 外部グループへの配布と Beta App Review を手で行う | TestFlight へアップロード（Beta App Review 提出は入力で明示した時だけ） |
 | **ストア用ビルド** | **`store-build.yml`** | AAB / App Store 署名 IPA を作る | **既定は送らない**（下表） |
+
+### deliver.yml が送る条件
+
+揃っていない行き先は飛ばし、残りは届ける。飛ばした理由は実行結果のページに出る。
+
+| 行き先 | 要る物 | 無い時 |
+|---|---|---|
+| FAD | `FIREBASE_TOKEN` と、Firebase に登録した `com.equusanatomy.app` | ビルドの前に止まる |
+| Google Play 内部テスト | `PLAY_SERVICE_ACCOUNT_JSON` と、下の「初回だけ人がやること」 | 鍵が無ければ warning を出して飛ばす |
+| TestFlight 内部テスト | App Store Connect の `com.equusanatomy.app` の枠（API では作れない） | warning を出して飛ばす |
+
+Play へは最初は下書き（`draft`）で送る。Play の初期設定が終わるまで API が `draft` しか受け付けないため。
+終わったら GitHub の変数 `PLAY_RELEASE_STATUS` を `completed` にすると、内部テスターへそのまま届く。
 
 ### store-build.yml の入力
 
@@ -30,21 +43,23 @@
 | `platform` | `android` | `android` / `ios` / `both` |
 | `android_play` | `none` | `none`: Play に送らない。`validate`: Play API で edit を作って検証するだけ（commit しない＝Console 上に何も残らない）。`internal-draft`: **内部テストトラックに下書き**として登録（テスターへの公開・本番・審査提出はしない） |
 | `ios_verify` | `false` | `true` で App Store Connect のパッケージ検証（`deliver verify_only`）まで。アップロードはしない |
-| `build_number` | 空 | versionCode / CFBundleVersion を明示。空なら `100000 + run_number` |
+| `build_number` | 空 | versionCode / CFBundleVersion を明示。空なら `scripts/build-number.sh` の番号 |
 
 - secrets が揃っていない時は、送信や iOS ビルドを **warning を出して飛ばす**（失敗にはしない）。
 - debug 署名の AAB は Play へは送らない（upload key の secrets が無ければ送信を飛ばす）。
 - PR でも `fastlane/`・`app.json`・依存（`package.json`/`pnpm-lock.yaml`）・`patches/`・署名パッチを触った時は Android の AAB ビルドだけ走る。PR では secrets を使わず debug 署名で、どこにも送らない。
-- Play の track は `internal`、release_status は `draft` に lane 側で固定している。production や段階公開へ進めるのは Play Console で人がやる。
+- Play の track は lane 側で `internal` に固定している。このワークフローからは `draft` で送る。production や段階公開へ進めるのは Play Console で人がやる。
 
 ### fastlane lane
 
 | lane | 中身 | 外へ送るか |
 |---|---|---|
+| `ios tester_ipas` | 1回の archive から AdHoc 用と App Store 用の IPA を書き出す | 送らない |
+| `ios testflight_internal` | `tester_ipas` の IPA を TestFlight の内部テストへ | TestFlight |
 | `ios appstore_ipa` | match(appstore) + gym(app-store) で IPA を作る | 送らない |
 | `ios store_dry_run` | `appstore_ipa` → `verify:true` なら ASC のパッケージ検証 | 送らない |
 | `ios beta` | `appstore_ipa` → TestFlight アップロード | TestFlight |
-| `android play_internal` | AAB を内部テストトラックへ下書き（`validate_only:true` で検証のみ） | Play（下書き） |
+| `android play_internal` | AAB を内部テストトラックへ（`status:` は `draft` か `completed`。`validate_only:true` で検証のみ） | Play（内部テスト） |
 
 `bundle exec fastlane lanes` で一覧が出る。メタデータ・スクショをストアへ上げる lane は**置いていない**（文言・スクショの確定は提出時の判断なので、#55 で `deliver` / `supply` を手で流す）。
 
@@ -54,12 +69,12 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 
 | secret | 使う所 | 状態 |
 |---|---|---|
-| `ANDROID_KEYSTORE_BASE64` | upload key（`.jks` を base64） | 既存（`fad.yml` で使用中） |
+| `ANDROID_KEYSTORE_BASE64` | upload key（`.jks` を base64） | 既存（`deliver.yml` で使用中） |
 | `ANDROID_KEYSTORE_PASSWORD` | 同上 | 既存 |
 | `ANDROID_KEY_ALIAS` | 同上 | 既存 |
 | `ANDROID_KEY_PASSWORD` | 同上 | 既存 |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Google Play Developer API のサービスアカウント鍵（JSON 本文そのまま） | **新規。Play へ送る時だけ要る** |
-| `ASC_KEY_ID` / `ASC_ISSUER_ID` / `ASC_KEY_P8` | App Store Connect API キー | 既存（`fad.yml` / `ios-testflight.yml`） |
+| `ASC_KEY_ID` / `ASC_ISSUER_ID` / `ASC_KEY_P8` | App Store Connect API キー | 既存（`deliver.yml` / `ios-testflight.yml`） |
 | `MATCH_PASSWORD` / `MATCH_SSH_KEY` | match の証明書リポジトリ（`ritmo-inc/apple-certificate`） | 既存 |
 
 `PLAY_SERVICE_ACCOUNT_JSON` を作る手順の要点:
@@ -70,7 +85,7 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 
 ## Google Play の初回だけ人がやること
 
-- Play Console でアプリ（`jp.co.ritmo.equusanatomy`）を作成する。API ではアプリを作れない
+- Play Console でアプリ（`com.equusanatomy.app`）を作成する。API ではアプリを作れない
 - **最初の 1 本の AAB は Play Console から手でアップロードする**。Play API は「一度も AAB が上がっていないアプリ」への送信を受け付けない。`store-build.yml` を `android_play=none` で流し、artifact の AAB を落として Console の内部テストに上げる
 - Play App Signing の登録（下記）
 
@@ -102,7 +117,7 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 
 | 項目 | 値 / 状態 |
 |---|---|
-| Apple Developer Program / ASC のアプリレコード | TestFlight 経路があるので作成済みの前提（`jp.co.ritmo.equusanatomy`） |
+| Apple Developer Program / ASC のアプリレコード | `com.equusanatomy.app` の枠を新しく作る。前の ID（`jp.co.ritmo.equusanatomy`）の枠はビルドを上げてあるので、ID だけ替えることはできない |
 | ASC API キー | 既存 secrets（上表） |
 | カテゴリ | 下書き: プライマリ `EDUCATION`、セカンダリ `REFERENCE`（`fastlane/metadata/*_category.txt`） |
 | 著作権表記 | 下書き: `2026 kouiso / ritmo`（`fastlane/metadata/copyright.txt`） |

@@ -33,7 +33,7 @@ on:
         default: false
         type: boolean
       build_number:
-        description: "versionCode / CFBundleVersion を明示する（空なら 100000 + run_number）"
+        description: "versionCode / CFBundleVersion を明示する（空なら scripts/build-number.sh の番号）"
         required: false
         default: ''
         type: string
@@ -59,9 +59,6 @@ permissions:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
-  # FAD (fad.yml) は run_number そのまま。ストア用は桁を分けて、FAD 版を入れた端末にも
-  # 上書きできる・ストアへ出した番号が FAD 側の採番と衝突しないようにする
-  STORE_BUILD_NUMBER_BASE: '100000'
   BUILD_NUMBER_INPUT: ${{ inputs.build_number }}
 
 jobs:
@@ -90,7 +87,7 @@ jobs:
           if [ -n "$BUILD_NUMBER_INPUT" ]; then
             BUILD_NUMBER="$BUILD_NUMBER_INPUT"
           else
-            BUILD_NUMBER=$((STORE_BUILD_NUMBER_BASE + GITHUB_RUN_NUMBER))
+            BUILD_NUMBER=$(bash scripts/build-number.sh)
           fi
           # Play の versionCode 上限は 2100000000
           if ! [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$BUILD_NUMBER" -gt 2100000000 ]; then
@@ -151,7 +148,7 @@ jobs:
       - name: Patch release signing + versionCode
         run: node .github/ci/run.mjs android-patch-signing
 
-      # ABI は絞らない（fad.yml は arm64 のみだが、ストアは端末の ABI で配り分ける）
+      # ABI は絞らない（deliver.yml の FAD 用 APK は arm64 のみだが、ストアは端末の ABI で配り分ける）
       - name: Build release AAB
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ steps.plan.outputs.use_upload_key == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
@@ -218,7 +215,7 @@ jobs:
           if [ -n "$BUILD_NUMBER_INPUT" ]; then
             BUILD_NUMBER="$BUILD_NUMBER_INPUT"
           else
-            BUILD_NUMBER=$((STORE_BUILD_NUMBER_BASE + GITHUB_RUN_NUMBER))
+            BUILD_NUMBER=$(bash scripts/build-number.sh)
           fi
           if ! [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]]; then
             echo "::error::build_number は正の整数: $BUILD_NUMBER"

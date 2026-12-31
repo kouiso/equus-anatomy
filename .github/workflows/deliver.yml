@@ -1,0 +1,341 @@
+name: Deliver
+
+# main に入ったアプリの変更を、テスターの手元まで自動で届ける。
+#
+#   preflight (Linux) ─┬─ android (Linux) ─ Firebase App Distribution / Google Play 内部テスト
+#                      └─ ios     (macOS) ─ Firebase App Distribution / TestFlight 内部テスト
+#
+# 無駄に回さないための決まり:
+# - アプリに入る物が変わった push だけで動く。文書・テスト・Web だけの変更では動かない
+# - macOS は Xcode が要る ios の job だけ。認証と行き先の確認は先に Linux で済ませ、そこで落ちる物では macOS を起こさない
+# - iOS の archive は1回。同じ archive から AdHoc 用と App Store 用の2つを書き出す
+# - 型・単体・e2e は PR と main の ci.yml が見ているので、ここでは繰り返さない
+# - 続けてマージした時、待ち行列に残るのは最新の1つだけ（concurrency）。配っている途中の物は止めない
+# - ランナーは標準の物だけ。larger runner は公開リポジトリでも課金される
+#
+# 審査への提出と一般公開はここからは行わない。人が各コンソールで判断する。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - '!src/**/*.test.ts'
+      - assets/**
+      - patches/**
+      - app.json
+      - app.config.ts
+      - package.json
+      - pnpm-lock.yaml
+      - fastlane/Fastfile
+      - scripts/patch-android-signing.ts
+      - .github/workflows/deliver.yml
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 配布するプラットフォーム
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - android
+          - ios
+      target:
+        description: 配布先環境（stg=検証用 .stg アプリ / prod=本番。prod は main からのみ実行可）
+        required: true
+        default: prod
+        type: choice
+        options:
+          - prod
+          - stg
+      stores:
+        description: Google Play と TestFlight のテスト用にも送る（prod だけ）
+        required: false
+        default: true
+        type: boolean
+      provision_ios:
+        description: iOS の App ID と profile を作る/更新する（新しい ID の初回・端末追加時）
+        required: false
+        default: false
+        type: boolean
+      release_notes:
+        description: テスターへ見せるリリースノート
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  TARGET: ${{ inputs.target || 'prod' }}
+  # push の時は inputs が空なので、true として扱う
+  TO_STORES: ${{ (github.event_name == 'push' || inputs.stores) && (inputs.target || 'prod') == 'prod' }}
+  RELEASE_NOTES: ${{ inputs.release_notes || github.event.head_commit.message || format('{0} {1}', inputs.target, github.sha) }}
+  FASTLANE_SKIP_UPDATE_CHECK: '1'
+
+jobs:
+  preflight:
+    name: 行き先と認証の確認
+    # fork の main への push では動かさない（secrets が無く必ず落ちる）
+    if: github.repository == 'kouiso/equus-anatomy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      android_id: ${{ steps.target.outputs.android_id }}
+      android_app: ${{ steps.target.outputs.android_app }}
+      android_group: ${{ steps.target.outputs.android_group }}
+      ios_id: ${{ steps.target.outputs.ios_id }}
+      ios_app: ${{ steps.target.outputs.ios_app }}
+      ios_group: ${{ steps.target.outputs.ios_group }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - id: target
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          FAD_TARGET: ${{ env.TARGET }}
+          FAD_PLATFORM: ${{ inputs.platform || 'both' }}
+        run: node scripts/fad-target.mjs
+
+  android:
+    name: Android
+    needs: preflight
+    if: inputs.platform != 'ios'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: ${{ github.workflow }}-android
+      # 送信の途中で殺すと配布先に中途半端な状態が残るので殺さない
+      cancel-in-progress: false
+    env:
+      HAS_PLAY_KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+      EXPECTED_ID: ${{ needs.preflight.outputs.android_id }}
+      APK: android/app/build/outputs/apk/release/app-release.apk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Decode upload keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/equus-upload.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/equus-upload.jks" >> "$GITHUB_ENV"
+
+      - name: expo prebuild (android)
+        env:
+          APP_VARIANT: ${{ env.TARGET }}
+        run: node .github/ci/run.mjs android-prebuild
+
+      - name: Verify applicationId matches target
+        run: |
+          # prebuild の生成物は Groovy の単一引用符形式 `applicationId 'x'`。
+          # Kotlin DSL 移行（build.gradle.kts / `applicationId = "x"`）にも備えて両形式を許容する
+          FILE=""
+          for f in android/app/build.gradle android/app/build.gradle.kts; do
+            [ -f "$f" ] && FILE="$f" && break
+          done
+          [ -n "$FILE" ] || { echo "android/app の build.gradle(.kts) が見つからない"; exit 1; }
+          ACTUAL=$(grep -oE "applicationId *(= *)?['\"][^'\"]+['\"]" "$FILE" | head -1 | sed -E "s/.*['\"]([^'\"]+)['\"].*/\1/")
+          [ "$ACTUAL" = "$EXPECTED_ID" ] || { echo "applicationId=$ACTUAL ($FILE) が target $TARGET の期待値 $EXPECTED_ID と不一致"; exit 1; }
+
+      - name: Patch release signing + versionCode
+        run: |
+          ANDROID_VERSION_CODE=$(bash scripts/build-number.sh)
+          export ANDROID_VERSION_CODE
+          node .github/ci/run.mjs android-patch-signing
+
+      - name: Build release APK (arm64 only)
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: node .github/ci/run.mjs android-fad-apk
+
+      - name: Verify APK signature
+        run: |
+          [ -f "$APK" ] || { echo "APK が無い: $APK"; exit 1; }
+          APKSIGNERS=("$ANDROID_HOME"/build-tools/*/apksigner)
+          [ -x "${APKSIGNERS[-1]}" ] || { echo "apksigner が無い"; exit 1; }
+          "${APKSIGNERS[-1]}" verify --print-certs "$APK" | head -5
+
+      - name: Distribute to Firebase App Distribution
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          FAD_APP: ${{ needs.preflight.outputs.android_app }}
+          FAD_GROUP: ${{ needs.preflight.outputs.android_group }}
+        run: |
+          npx -y firebase-tools@14.16.0 appdistribution:distribute "$APK" \
+            --app "$FAD_APP" \
+            --groups "$FAD_GROUP" \
+            --release-notes "$RELEASE_NOTES"
+          echo "- Firebase App Distribution: 配布した（\`$EXPECTED_ID\` → \`$FAD_GROUP\`）" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: equus-android${{ env.TARGET == 'stg' && '-stg' || '' }}-release.apk
+          path: ${{ env.APK }}
+          retention-days: 14
+
+      - name: Explain why Google Play is skipped
+        if: env.TO_STORES == 'true' && env.HAS_PLAY_KEY != 'true'
+        run: |
+          echo "::warning::PLAY_SERVICE_ACCOUNT_JSON が無いので Google Play へは送っていない（用意の仕方は doc/store/README.md）"
+          echo "- Google Play: 送っていない（鍵が未登録）" >> "$GITHUB_STEP_SUMMARY"
+
+      # APK の後に同じ作業場所で作る。JS の束と arm64 の成果は使い回され、残りの ABI だけが増える
+      - name: Build release AAB (all ABIs)
+        if: env.TO_STORES == 'true' && env.HAS_PLAY_KEY == 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: node .github/ci/run.mjs android-store-aab
+
+      - uses: ruby/setup-ruby@e81a8fa391b11a595c1b7ed84177cc0fe02faf83 # v1.328.0
+        if: env.TO_STORES == 'true' && env.HAS_PLAY_KEY == 'true'
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
+      - name: Send AAB to Google Play (internal track)
+        if: env.TO_STORES == 'true' && env.HAS_PLAY_KEY == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          # Play の初期設定が終わるまで API は draft しか受け付けない。終わったら変数を completed にすると、
+          # 内部テスターへそのまま届く
+          PLAY_RELEASE_STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}
+        run: |
+          bundle exec fastlane android play_internal "status:$PLAY_RELEASE_STATUS"
+          echo "- Google Play: 内部テストへ送った（\`$PLAY_RELEASE_STATUS\`）" >> "$GITHUB_STEP_SUMMARY"
+
+  ios:
+    name: iOS
+    needs: preflight
+    if: inputs.platform != 'android'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    concurrency:
+      group: ${{ github.workflow }}-ios
+      cancel-in-progress: false
+    env:
+      EXPECTED_ID: ${{ needs.preflight.outputs.ios_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: expo prebuild (ios) + pod install
+        env:
+          APP_VARIANT: ${{ env.TARGET }}
+        run: |
+          node .github/ci/run.mjs ios-prebuild
+          REL_PLIST=$(find ios -maxdepth 2 -name Info.plist -not -path "*/Pods/*" | head -1)
+          [ -n "$REL_PLIST" ] || { echo "Info.plist が見つからん"; exit 1; }
+          PLIST="$(cd "$(dirname "$REL_PLIST")" && pwd)/$(basename "$REL_PLIST")"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(bash scripts/build-number.sh)" "$PLIST"
+          node .github/ci/run.mjs ios-pods
+          # stg 配布を本番 bundle id のまま出す事故を止める。prebuild 後の実値を照合する
+          ACTUAL=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$PLIST")
+          # $(PRODUCT_BUNDLE_IDENTIFIER) 等の変数参照なら pbxproj の実値に解決する
+          # shellcheck disable=SC2016  # $(VAR) という文字列そのものを探すので単一引用符は意図的
+          case "$ACTUAL" in
+            *'$('*)
+              VAR=$(echo "$ACTUAL" | sed -E 's/.*\$\(([A-Za-z_][A-Za-z0-9_]*)\).*/\1/')
+              PBX=$(find ios -maxdepth 3 -name project.pbxproj | head -1)
+              ACTUAL=$(grep -m1 "^[[:space:]]*${VAR}[[:space:]]*=" "$PBX" | sed -E 's/.*=[[:space:]]*([^;]+);.*/\1/' | tr -d '[:space:]"')
+              ;;
+          esac
+          [ "$ACTUAL" = "$EXPECTED_ID" ] || { echo "bundle id=$ACTUAL が target $TARGET の期待値 $EXPECTED_ID と不一致"; exit 1; }
+
+      - name: Verify AsyncStorage privacy manifest is present
+        run: |
+          # development pod なので manifest は node_modules 側に残る
+          # （ios/Pods にはコピーされない）。無いと pod 側の required-reason API
+          # 宣言がバイナリに入らず App Store 提出時に ITMS-91053 でリジェクトされる
+          PRIVACY=$(find node_modules -name "PrivacyInfo.xcprivacy" -path "*async-storage*" | head -1)
+          [ -n "$PRIVACY" ] || { echo "AsyncStorage の PrivacyInfo.xcprivacy が無い"; exit 1; }
+          /usr/libexec/PlistBuddy -c "Print :NSPrivacyAccessedAPITypes" "$PRIVACY" >/dev/null \
+            || { echo "NSPrivacyAccessedAPITypes の宣言が無い: $PRIVACY"; exit 1; }
+
+      - uses: ruby/setup-ruby@e81a8fa391b11a595c1b7ed84177cc0fe02faf83 # v1.328.0
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
+      - name: Setup match deploy key
+        env:
+          MATCH_SSH_KEY: ${{ secrets.MATCH_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "$MATCH_SSH_KEY" > ~/.ssh/equus_match_key
+          chmod 600 ~/.ssh/equus_match_key
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          echo 'GIT_SSH_COMMAND=ssh -i ~/.ssh/equus_match_key -o IdentitiesOnly=yes' >> "$GITHUB_ENV"
+
+      - name: Archive once, export for FAD and TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          PROVISION: ${{ inputs.provision_ios || false }}
+        run: |
+          bundle exec fastlane ios tester_ipas \
+            "stg:$([ "$TARGET" = stg ] && echo true || echo false)" \
+            "appstore:$TO_STORES" \
+            "provision:$PROVISION"
+
+      - name: Distribute to Firebase App Distribution
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          FAD_APP: ${{ needs.preflight.outputs.ios_app }}
+          FAD_GROUP: ${{ needs.preflight.outputs.ios_group }}
+        run: |
+          npx -y firebase-tools@14.16.0 appdistribution:distribute build/ios/equus-anatomy.ipa \
+            --app "$FAD_APP" \
+            --groups "$FAD_GROUP" \
+            --release-notes "$RELEASE_NOTES"
+          echo "- Firebase App Distribution: 配布した（\`$EXPECTED_ID\` → \`$FAD_GROUP\`）" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: equus-ios${{ env.TARGET == 'stg' && '-stg' || '' }}-adhoc.ipa
+          path: build/ios/equus-anatomy.ipa
+          retention-days: 14
+
+      - name: Send to TestFlight (internal testers)
+        if: env.TO_STORES == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: bundle exec fastlane ios testflight_internal

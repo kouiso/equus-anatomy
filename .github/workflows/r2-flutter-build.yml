@@ -1,13 +1,8 @@
 name: r2-flutter-build
 
-# r2-gallery Flutter クライアントの外部配布用ビルドレーン。
-# r2-apk-build.yml と同じ構造: private リポの課金回避のため public のこのリポから
-# clone+build して artifact を生む。
-# もとは cron と workflow 変更時の push で r2-gallery main の SHA を見て、変わっていれば
-# APK を作って FAD まで配っていた。Firebase 認証が #48 で外部待ちの間は配布だけが必ず失敗し、
-# 失敗するたびに Flutter test と APK build をやり直して Actions 時間を使い続ける。
-# 再認証が済むまで自動起動を止め、手動の workflow_dispatch だけ残す。再認証後に自動へ戻す時は
-# この diff の schedule/push trigger を復活させる。
+# r2-gallery の main を見に行き、前に配った時から変わっていれば APK を作って FAD へ届ける。
+# 署名の鍵と、APK に入れる接続トークンがこのリポにだけあるので、ビルドもここでする。
+# 変わっていない回は SHA を比べるだけで終わる。Firebase の認証と行き先のアプリはビルドの前に確かめる。
 on:
   workflow_dispatch:
     inputs:
@@ -25,6 +20,8 @@ on:
         type: boolean
         default: false
         required: false
+  schedule:
+    - cron: "7,37 * * * *"
 
 permissions:
   # 配布済みの SHA をこのリポジトリの STATE_BRANCH へ書く。r2-gallery 側へ書く権限は使わない
@@ -37,8 +34,7 @@ concurrency:
 
 env:
   R2G_REF: ${{ inputs.ref || 'main' }}
-  # FAD の Firebase project r2-gallery-c0ca / app android:app.r2gallery
-  FIREBASE_APP_ID: "1:380147062326:android:5a77ec11925136089c2a97"
+  FIREBASE_PROJECT: r2-gallery-c0ca
   # 最後に FAD へ配った main の SHA はこのリポジトリの別枝へ置く。r2-gallery 側へ書く PAT を使わず、
   # この workflow の GITHUB_TOKEN だけで記録を完結させる
   STATE_BRANCH: fad-dist-state
@@ -112,11 +108,29 @@ jobs:
         run: |
           CLIENT=$(tr -d '[:space:]' < r2g/.fad-client 2>/dev/null || true)
           case "$CLIENT" in
-            kmp) JAVA=21; APK=r2g/kmp/composeApp/build/outputs/apk/debug/composeApp-debug.apk ;;
-            *) CLIENT=flutter; JAVA=17; APK=r2g/flutter/build/app/outputs/flutter-apk/app-release.apk ;;
+            kmp) JAVA=21; GRADLE=r2g/kmp/composeApp/build.gradle.kts; APK=r2g/kmp/composeApp/build/outputs/apk/debug/composeApp-debug.apk ;;
+            *) CLIENT=flutter; JAVA=17; GRADLE=r2g/flutter/android/app/build.gradle.kts; APK=r2g/flutter/build/app/outputs/flutter-apk/app-release.apk ;;
           esac
+          # アプリの ID の正本は r2-gallery 側の gradle。FAD の行き先はこれから引く
+          APP_ID=$(sed -nE 's/^[[:space:]]*applicationId = "([^"]+)".*/\1/p' "$GRADLE" | head -1)
+          [ -n "$APP_ID" ] || { echo "applicationId を読めません: $GRADLE" >&2; exit 1; }
           echo "client=$CLIENT"
-          { echo "client=$CLIENT"; echo "java=$JAVA"; echo "apk=$APK"; } >> "$GITHUB_OUTPUT"
+          { echo "client=$CLIENT"; echo "java=$JAVA"; echo "apk=$APK"; echo "app_id=$APP_ID"; } >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.distribute == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: lane
+          persist-credentials: false
+          sparse-checkout: scripts
+      - if: steps.plan.outputs.distribute == 'true'
+        name: Resolve the FAD app before building
+        id: fad
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          APP_ID: ${{ steps.client.outputs.app_id }}
+        run: |
+          FAD_APP=$(node lane/scripts/fad-app.mjs "$FIREBASE_PROJECT" android "$APP_ID")
+          echo "app=$FAD_APP" >> "$GITHUB_OUTPUT"
       - if: steps.plan.outputs.build == 'true'
         uses: actions/setup-java@v4
         with:
@@ -204,13 +218,14 @@ jobs:
         if: success() && steps.plan.outputs.distribute == 'true'
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          FAD_APP: ${{ steps.fad.outputs.app }}
         run: |
           # firebase-tools は APK を直接落とせる署名つき URL をログに出す。このリポは public で
           # APK にはトークンが入っているため、URL を伏せてからログに流す
           set -o pipefail
           npx -y firebase-tools@14.16.0 appdistribution:distribute \
             "${{ steps.client.outputs.apk }}" \
-            --app "$FIREBASE_APP_ID" \
+            --app "$FAD_APP" \
             --release-notes "${{ steps.client.outputs.client }} main@${{ steps.plan.outputs.source_sha }}" \
             --testers "kouiso@ritmo.co.jp" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
       - name: Record distributed source SHA
