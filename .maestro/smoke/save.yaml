@@ -1,4 +1,4 @@
-appId: com.equusanatomy.app
+appId: com.equus_anatomy.app
 name: 保存 — 部位を選んで保存し、保存タブで解除と取り消し、再起動後も残る
 ---
 # 端末の言語が英語だと以降の日本語アサートが全部落ちるので、先に日本語へ揃える。

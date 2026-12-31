@@ -6,12 +6,13 @@ issue #240。EQUUS の検証用配布。本番とは別のアプリ（`.stg` サ
 
 | | 本番 (prod) | 検証 (stg) |
 |---|---|---|
-| Android package / iOS bundle id | `com.equusanatomy.app` | `com.equusanatomy.app.stg` |
+| Android package | `com.equus_anatomy.app` | `com.equus_anatomy.app.stg` |
+| iOS bundle id | `com.equus-anatomy.app` | `com.equus-anatomy.app.stg` |
 | 表示名 | EQUUS 馬体解剖 | EQUUS 馬体解剖 (STG) |
 | Firebase プロジェクト | `equus-anatomy`（番号 `318538396032`。両環境とも同じ） | 同じ |
 | FAD アプリ | 上の ID で登録したアプリ | 上の ID で登録したアプリ |
 | FAD テスターグループ | `equus-testers-android` / `equus-testers-ios` | `stg-testers`（iOS・Android 共通） |
-| iOS 署名 | match adhoc `com.equusanatomy.app` | match adhoc `com.equusanatomy.app.stg`（同じ証明書・同じ登録端末群） |
+| iOS 署名 | match adhoc `com.equus-anatomy.app` | match adhoc `com.equus-anatomy.app.stg`（同じ証明書・同じ登録端末群） |
 
 仕組み:
 
@@ -80,7 +81,7 @@ Firebase へは鍵なしで入る（`doc/store/README.md` の「Google の認証
 
 実装はこの PR で揃った。実行系は資格情報と Firebase コンソールが要るので局長の判断を待つ:
 
-- [ ] `target=stg` の初回 dispatch 実行（iOS は `provision_ios=true` を推奨。先に Firebase へ `com.equusanatomy.app.stg` のアプリを登録しておく）
+- [ ] `target=stg` の初回 dispatch 実行（iOS は `provision_ios=true` を推奨。先に Firebase へ `com.equus_anatomy.app.stg` と `com.equus-anatomy.app.stg` のアプリを登録しておく）
 - [ ] stg テスターの名簿決め（誰を `stg-testers` に入れるか。現状は kouiso のみ想定）
 - [ ] iOS stg 専用端末が出た時の端末登録実行（上記 fastlane 手順）
 

@@ -13,10 +13,10 @@ description: Use before adding, removing, or changing any tester in Firebase App
 
 | 環境 | Firebase プロジェクト | OS | FAD アプリ（パッケージ名。`--app` に渡す app id ではない） | テスターグループ |
 | --- | --- | --- | --- | --- |
-| prod | `equus-anatomy`（番号 `318538396032`） | Android | `android:com.equusanatomy.app` | `equus-testers-android` |
-| prod | `equus-anatomy`（番号 `318538396032`。`ios-device-sync.yml` の `FAD_PROJECT_NUMBER`） | iOS | `ios:com.equusanatomy.app` | `equus-testers-ios` |
-| stg | `equus-anatomy`（prod と同じ） | Android | `android:com.equusanatomy.app.stg` | `stg-testers`（両 OS 共通） |
-| stg | `equus-anatomy`（prod と同じ） | iOS | `ios:com.equusanatomy.app.stg` | `stg-testers`（両 OS 共通） |
+| prod | `equus-anatomy`（番号 `318538396032`） | Android | `android:com.equus_anatomy.app` | `equus-testers-android` |
+| prod | `equus-anatomy`（番号 `318538396032`。`ios-device-sync.yml` の `FAD_PROJECT_NUMBER`） | iOS | `ios:com.equus-anatomy.app` | `equus-testers-ios` |
+| stg | `equus-anatomy`（prod と同じ） | Android | `android:com.equus_anatomy.app.stg` | `stg-testers`（両 OS 共通） |
+| stg | `equus-anatomy`（prod と同じ） | iOS | `ios:com.equus-anatomy.app.stg` | `stg-testers`（両 OS 共通） |
 
 - 環境は prod と stg の 2 つある。「環境は 1 つ」という近道はこの repo では使わない。依頼文に環境が書かれていなければ `?` として聞く。
 - 環境は `deliver.yml` の `target` 入力（`prod` / `stg`）で決まり、グループは `scripts/fad-target.mjs` の `GROUPS` にある。main に入った変更は prod へ自動で届く。作り方と回し方は `doc/stg-distribution.md`。
