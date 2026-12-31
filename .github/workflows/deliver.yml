@@ -212,6 +212,14 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: node .github/ci/run.mjs android-store-aab
 
+      # Play は最初の1本だけ API から受け取らない。その1本は人がここから落として Console で上げる
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.TO_STORES == 'true' && env.HAS_PLAY_KEY == 'true'
+        with:
+          name: equus-android-release.aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 14
+
       - uses: ruby/setup-ruby@e81a8fa391b11a595c1b7ed84177cc0fe02faf83 # v1.328.0
         if: env.TO_STORES == 'true' && env.HAS_PLAY_KEY == 'true'
         with:

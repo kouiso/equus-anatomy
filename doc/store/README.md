@@ -86,7 +86,7 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 ## Google Play の初回だけ人がやること
 
 - Play Console でアプリ（`com.equusanatomy.app`）を作成する。API ではアプリを作れない
-- **最初の 1 本の AAB は Play Console から手でアップロードする**。Play API は「一度も AAB が上がっていないアプリ」への送信を受け付けない。`store-build.yml` を `android_play=none` で流し、artifact の AAB を落として Console の内部テストに上げる
+- **最初の 1 本の AAB は Play Console から手でアップロードする**。Play API は「一度も AAB が上がっていないアプリ」への送信を受け付けない。`deliver.yml` の artifact に残る AAB を落として Console の内部テストに上げる
 - Play App Signing の登録（下記）
 
 ### Play App Signing（提出時に決めること）
