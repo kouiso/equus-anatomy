@@ -1,4 +1,4 @@
-appId: com.equus_anatomy.app
+appId: com.equusanatomy.app
 ---
 # 端末の言語が英語だと以降の日本語アサートが全部落ちるので、先に日本語へ揃える。
 - launchApp

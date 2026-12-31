@@ -58,6 +58,6 @@ description: EQUUS馬体解剖など Expo Go アプリを Android エミュレ�
 - 検索ボックスの件数表示は絞り込み後件数。「1 部位」の「1」が Cormorant フォントで "I" 風に見えるのはバグではない(オールドスタイル数字)
 
 ## release ビルド(ローカル assembleRelease)
-- `CI=1 npx expo prebuild --platform android --clean` → `android/local.properties` に `sdk.dir=$HOME/android-sdk` → `cd android && ./gradlew assembleRelease --no-daemon`(~7分、app-release.apk ~115MB、debug 署名で install 可、パッケージ `com.equus_anatomy.app`)
+- `CI=1 npx expo prebuild --platform android --clean` → `android/local.properties` に `sdk.dir=$HOME/android-sdk` → `cd android && ./gradlew assembleRelease --no-daemon`(~7分、app-release.apk ~115MB、debug 署名で install 可、パッケージ `com.equusanatomy.app`)
 - **この VM の egress IP は Maven Central (repo.maven.apache.org) が 429 で死ぬ**。対策は ~/.gradle/init.d/maven-mirror.gradle で GCS ミラー `https://maven-central.storage-download.googleapis.com/maven2/` を注入。さらに settings プラグインの classpath 解決には `beforeSettings { settings.pluginManagement { repositories { maven{url MIRROR} } } }` が要る(settingsEvaluated では plugins{} 解決に間に合わない) + `node_modules/@react-native/gradle-plugin` と `node_modules/expo-modules-autolinking/android/expo-gradle-plugin` 配下の `mavenCentral()` をミラーに sed 置換(pluginManagement 内の central が 429 で全体を殺す)
 - release 実測: cold start TotalTime 385-422ms、TOTAL PSS ~146MB(Expo Go dev bundle は 537-674ms / 634MB)。F1(SafeArea 埋没)は release では再現せず

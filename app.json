@@ -11,12 +11,12 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.equus-anatomy.app",
+      "bundleIdentifier": "com.equusanatomy.app",
       "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
     },
     "android": {
       "predictiveBackGestureEnabled": false,
-      "package": "com.equus_anatomy.app",
+      "package": "com.equusanatomy.app",
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/adaptive-icon.png",

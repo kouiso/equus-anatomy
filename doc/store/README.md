@@ -27,9 +27,9 @@
 
 | 行き先 | 要る物 | 無い時 |
 |---|---|---|
-| FAD | 下の「Google の認証」と、Firebase に登録した `com.equus_anatomy.app`（Android）・`com.equus-anatomy.app`（iOS） | ビルドの前に止まる |
+| FAD | 下の「Google の認証」と、Firebase に登録した `com.equusanatomy.app`（Android・iOS の2つ） | ビルドの前に止まる |
 | Google Play 内部テスト | 下の「初回だけ人がやること」と、GitHub の変数 `PLAY_RELEASE_STATUS` | 変数が空なら warning を出して飛ばす（AAB は artifact に残る） |
-| TestFlight 内部テスト | App Store Connect の `com.equus-anatomy.app` の枠（API では作れない）と App Store 用の profile。届くには TestFlight の内部テストのグループも要る（「自動配信」を入れて作り、テスターを足す） | 枠か profile が無ければ warning を出して飛ばす。グループが無い時は、送れてもテスターには届かない |
+| TestFlight 内部テスト | App Store Connect の `com.equusanatomy.app` の枠（API では作れない）と App Store 用の profile。届くには TestFlight の内部テストのグループも要る（「自動配信」を入れて作り、テスターを足す） | 枠か profile が無ければ warning を出して飛ばす。グループが無い時は、送れてもテスターには届かない |
 
 `PLAY_RELEASE_STATUS` は、Play Console にアプリを作って最初の1本を上げたら `draft`、Play の初期設定が終わったら `completed` にする。
 初期設定が終わるまで API が `draft`（下書き）しか受け付けないため。`completed` にすると、内部テスターへそのまま届く。
@@ -91,7 +91,7 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 
 ## Google Play の初回だけ人がやること
 
-- Play Console でアプリ（`com.equus_anatomy.app`）を作成する。API ではアプリを作れない。**「有料」で作る**（下の「価格」）。2026-12-31 に作成済み
+- Play Console でアプリ（`com.equusanatomy.app`）を作成する。API ではアプリを作れない。**「有料」で作る**（下の「価格」）。下線入りの ID で作った枠は ID を変えられないので使わない
 - 配信用のサービスアカウントを「ユーザーと権限」で招待する
 - **最初の 1 本の AAB は Play Console から手でアップロードする**。Play API は「一度も AAB が上がっていないアプリ」への送信を受け付けない。`deliver.yml` の artifact に残る AAB を落として Console の内部テストに上げる
 - Play App Signing の登録（下記）
@@ -125,7 +125,7 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 
 | 項目 | 値 / 状態 |
 |---|---|
-| Apple Developer Program / ASC のアプリレコード | `com.equus-anatomy.app` の枠を新しく作る。Apple の ID には下線が使えないので、Android とは下線とハイフンだけが違う。前の ID（`jp.co.ritmo.equusanatomy`）の枠はビルドを上げてあるので、ID だけ替えることはできない |
+| Apple Developer Program / ASC のアプリレコード | `com.equusanatomy.app` の枠を新しく作る。前の ID（`jp.co.ritmo.equusanatomy`）の枠はビルドを上げてあるので、ID だけ替えることはできない |
 | ASC API キー | 既存 secrets（上表） |
 | カテゴリ | 下書き: プライマリ `EDUCATION`、セカンダリ `REFERENCE`（`fastlane/metadata/*_category.txt`） |
 | 著作権表記 | 下書き: `2026 kouiso / ritmo`（`fastlane/metadata/copyright.txt`） |
