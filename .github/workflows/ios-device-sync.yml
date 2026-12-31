@@ -31,10 +31,15 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # 鍵は持たない。GitHub が発行する短い身分証を、Google がその場で確かめる（doc/store/README.md）。
+  # 下の2つは名前で、秘密ではない
+  GOOGLE_WIF_PROVIDER: projects/318538396032/locations/global/workloadIdentityPools/github/providers/github
+  GOOGLE_DELIVERY_ACCOUNT: app-delivery@equus-anatomy.iam.gserviceaccount.com
   # Firebase project number は google-services.json に載る公開識別子で秘匿不要
   FAD_PROJECT_NUMBER: '318538396032'
   # iOS の端末登録の流れなので、招待先は iOS のグループだけ
   FAD_GROUP: 'equus-testers-ios'
+  TEAM_ID: 'ZZ4FA7NLUY'
 
 jobs:
   register-tester:
@@ -44,6 +49,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.tester_email != ''
     permissions:
       contents: none
+      # Google に身分証を見せるため
+      id-token: write
     steps:
       - name: Validate tester_email
         env:
@@ -57,23 +64,12 @@ jobs:
             exit 1
           fi
 
-      - name: Mint Google access token from FIREBASE_TOKEN
-        id: token
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
-        run: |
-          set -euo pipefail
-          # WHY: firebase login:ci が発行する refresh token から、firebase-tools の
-          # 公開 OAuth クライアント（同梱の client id/secret は公開定数）で
-          # 短命 access token を作る。WIF/SA を追加しないで済むこのリポジトリの最小構成
-          resp="$(curl -fsS -X POST https://oauth2.googleapis.com/token \
-            -d grant_type=refresh_token \
-            -d client_id=563584335869-fgrhgmd47bqnekij5i8b5pr03ho849e6.apps.googleusercontent.com \
-            -d client_secret=j9iVZfS8kkCEFUPaAeJV0sAi \
-            --data-urlencode "refresh_token=$FIREBASE_TOKEN")"
-          at="$(printf '%s' "$resp" | python3 -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')"
-          echo "::add-mask::$at"
-          echo "access_token=$at" >> "$GITHUB_OUTPUT"
+      - id: token
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+          token_format: access_token
 
       - name: Register tester in Firebase App Distribution
         id: fad
@@ -198,6 +194,8 @@ jobs:
       contents: read
       # deliver.yml の workflow_dispatch 起動に必要
       actions: write
+      # Google に身分証を見せるため
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -230,25 +228,36 @@ jobs:
           chmod 600 /tmp/asc_key.json
           echo "ASC_API_KEY_PATH=/tmp/asc_key.json" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - id: token
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
-          node-version: 22
-
-      - name: Resolve the FAD app from app.json
-        id: target
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
-          FAD_TARGET: prod
-          FAD_PLATFORM: ios
-        run: node scripts/fad-target.mjs
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+          token_format: access_token
 
       - name: Register FAD device UDIDs to Apple Developer Portal
         env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
-          FIREBASE_IOS_APP_ID: ${{ steps.target.outputs.ios_app }}
-          ASC_API_KEY_PATH: /tmp/asc_key.json
+          FAD_ACCESS_TOKEN: ${{ steps.token.outputs.access_token }}
           FASTLANE_SKIP_UPDATE_CHECK: '1'
-        run: bundle exec fastlane ios register_devices_from_firebase
+        run: |
+          set -euo pipefail
+          mkdir -p .device-sync
+          f=".device-sync/fad_devices.txt"
+          printf 'Device ID\tDevice Name\tDevice Platform\n' > "$f"
+          next=""
+          while :; do
+            page="$(curl -fsS -H "Authorization: Bearer $FAD_ACCESS_TOKEN" \
+              "https://firebaseappdistribution.googleapis.com/v1/projects/$FAD_PROJECT_NUMBER/testers?pageSize=1000${next:+&pageToken=$next}")"
+            printf '%s' "$page" | jq -r '.testers[]? | (.displayName // "") as $name | .devices[]? | select(.udid)
+              | [.udid, (if $name == "" then (.model // "ios") else $name end), "ios"] | @tsv' >> "$f"
+            next="$(printf '%s' "$page" | jq -r '.nextPageToken // empty')"
+            [ -n "$next" ] || break
+          done
+          if grep -v '^Device ID' "$f" | grep -q '[^[:space:]]'; then
+            # 登録済みの端末は飛ばし、新しい端末だけが登録される
+            bundle exec fastlane run register_devices \
+              devices_file:"$PWD/$f" team_id:"$TEAM_ID" api_key_path:/tmp/asc_key.json
+          fi
 
       - name: Count registered devices
         id: devices

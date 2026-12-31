@@ -52,6 +52,7 @@ stg にしか居ないテスターの端末を足す時:
 1. `ios-device-sync.yml` は本番アプリの UDID しか拾わん。stg の端末は手で登録する:
 
    ```bash
+   # 先に gcloud auth application-default login で Firebase に入っておく
    FIREBASE_IOS_APP_ID=<stg の app id> ASC_API_KEY_PATH=<asc key json> \
      bundle exec fastlane ios register_devices_from_firebase
    ```
@@ -61,9 +62,10 @@ stg にしか居ないテスターの端末を足す時:
 
 ## secrets 一覧
 
+Firebase へは鍵なしで入る（`doc/store/README.md` の「Google の認証」）。feature ブランチから配る時は、そのブランチを認証の許可に足してから流す。
+
 | secret | 用途 |
 |---|---|
-| `FIREBASE_TOKEN` | firebase-tools の CLI token（両環境共通） |
 | `ANDROID_KEYSTORE_*` | Android 署名（stg も同じ upload key で署名する） |
 | `ASC_*` `MATCH_*` | iOS 署名（`ritmo-inc/apple-certificate` の match repo。.stg 用 profile もここに置く） |
 

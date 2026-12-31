@@ -26,6 +26,8 @@ on:
 permissions:
   # 配布済みの SHA をこのリポジトリの STATE_BRANCH へ書く。r2-gallery 側へ書く権限は使わない
   contents: write
+  # Google に身分証を見せるため
+  id-token: write
 
 # 同じ main を二重に配らないよう直列化する
 concurrency:
@@ -35,6 +37,10 @@ concurrency:
 env:
   R2G_REF: ${{ inputs.ref || 'main' }}
   FIREBASE_PROJECT: r2-gallery-c0ca
+  # 鍵は持たない。GitHub が発行する短い身分証を、Google がその場で確かめる（doc/store/README.md）。
+  # 下の2つは名前で、秘密ではない
+  GOOGLE_WIF_PROVIDER: projects/318538396032/locations/global/workloadIdentityPools/github/providers/github
+  GOOGLE_DELIVERY_ACCOUNT: app-delivery@equus-anatomy.iam.gserviceaccount.com
   # 最後に FAD へ配った main の SHA はこのリポジトリの別枝へ置く。r2-gallery 側へ書く PAT を使わず、
   # この workflow の GITHUB_TOKEN だけで記録を完結させる
   STATE_BRANCH: fad-dist-state
@@ -123,10 +129,14 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts
       - if: steps.plan.outputs.distribute == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+      - if: steps.plan.outputs.distribute == 'true'
         name: Resolve the FAD app before building
         id: fad
         env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
           APP_ID: ${{ steps.client.outputs.app_id }}
         run: |
           FAD_APP=$(node lane/scripts/fad-app.mjs "$FIREBASE_PROJECT" android "$APP_ID")
@@ -217,7 +227,6 @@ jobs:
       - name: Distribute to Firebase App Distribution
         if: success() && steps.plan.outputs.distribute == 'true'
         env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
           FAD_APP: ${{ steps.fad.outputs.app }}
         run: |
           # firebase-tools は APK を直接落とせる署名つき URL をログに出す。このリポは public で

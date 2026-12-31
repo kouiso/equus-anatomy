@@ -38,7 +38,7 @@ on:
         default: ''
         type: string
   # ネイティブビルドを壊しうる変更の PR では AAB が作れるかだけ確かめる。
-  # PR では署名鍵も Play 鍵も使わない（debug 署名・送信なし）
+  # PR では署名鍵を使わず、Google にもつながない（debug 署名・送信なし）
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -58,6 +58,10 @@ permissions:
   contents: read
 
 env:
+  # 鍵は持たない。GitHub が発行する短い身分証を、Google がその場で確かめる（doc/store/README.md）。
+  # 下の2つは名前で、秘密ではない
+  GOOGLE_WIF_PROVIDER: projects/318538396032/locations/global/workloadIdentityPools/github/providers/github
+  GOOGLE_DELIVERY_ACCOUNT: app-delivery@equus-anatomy.iam.gserviceaccount.com
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
   BUILD_NUMBER_INPUT: ${{ inputs.build_number }}
 
@@ -69,6 +73,10 @@ jobs:
     if: (github.event_name == 'pull_request' && github.event.pull_request.draft != true) || (github.event_name != 'pull_request' && inputs.platform != 'ios')
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      # Google に身分証を見せるため（使うのは手動で Play へ送る時だけ）
+      id-token: write
     concurrency:
       group: ${{ github.workflow }}-android-${{ github.event_name == 'pull_request' && github.ref || 'dispatch' }}
       # Play へ送っている途中で殺すと edit が宙に浮くので dispatch は殺さない
@@ -76,7 +84,6 @@ jobs:
     env:
       IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-      HAS_PLAY_KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
       PLAY_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.android_play || 'none' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -103,10 +110,7 @@ jobs:
 
           PLAY_MODE="$PLAY_REQUESTED"
           if [ "$PLAY_MODE" != "none" ]; then
-            if [ "$HAS_PLAY_KEY" != "true" ]; then
-              echo "::warning::PLAY_SERVICE_ACCOUNT_JSON が無いので Play への送信は飛ばす（AAB は作る）"
-              PLAY_MODE=none
-            elif [ "$USE_UPLOAD_KEY" != "true" ]; then
+            if [ "$USE_UPLOAD_KEY" != "true" ]; then
               echo "::warning::ANDROID_KEYSTORE_BASE64 が無いので Play への送信は飛ばす（debug 署名の AAB は Play に出せない）"
               PLAY_MODE=none
             fi
@@ -177,10 +181,15 @@ jobs:
           ruby-version: '3.3'
           bundler-cache: true
 
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        if: steps.plan.outputs.play_mode != 'none'
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+
       - name: Send AAB to Google Play (internal track, draft)
         if: steps.plan.outputs.play_mode != 'none'
         env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           PLAY_MODE: ${{ steps.plan.outputs.play_mode }}
           FASTLANE_SKIP_UPDATE_CHECK: '1'
         run: |

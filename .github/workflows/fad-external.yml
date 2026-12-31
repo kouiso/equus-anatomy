@@ -67,9 +67,13 @@ jobs:
           node scripts/extract-single-apk.mjs apk.zip "$RUNNER_TEMP/app.apk"
           echo "APK_PATH=$RUNNER_TEMP/app.apk" >> "$GITHUB_ENV"
 
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+
       - name: Upload to Firebase App Distribution
         env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
           INPUT_FIREBASE_APP_ID: ${{ inputs.firebase_app_id }}
           INPUT_RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |

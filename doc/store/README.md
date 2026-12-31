@@ -27,12 +27,25 @@
 
 | 行き先 | 要る物 | 無い時 |
 |---|---|---|
-| FAD | `FIREBASE_TOKEN` と、Firebase に登録した `com.equusanatomy.app` | ビルドの前に止まる |
-| Google Play 内部テスト | `PLAY_SERVICE_ACCOUNT_JSON` と、下の「初回だけ人がやること」 | 鍵が無ければ warning を出して飛ばす |
+| FAD | 下の「Google の認証」と、Firebase に登録した `com.equusanatomy.app` | ビルドの前に止まる |
+| Google Play 内部テスト | 下の「初回だけ人がやること」と、GitHub の変数 `PLAY_RELEASE_STATUS` | 変数が空なら warning を出して飛ばす（AAB は artifact に残る） |
 | TestFlight 内部テスト | App Store Connect の `com.equusanatomy.app` の枠（API では作れない） | warning を出して飛ばす |
 
-Play へは最初は下書き（`draft`）で送る。Play の初期設定が終わるまで API が `draft` しか受け付けないため。
-終わったら GitHub の変数 `PLAY_RELEASE_STATUS` を `completed` にすると、内部テスターへそのまま届く。
+`PLAY_RELEASE_STATUS` は、Play Console にアプリを作って最初の1本を上げたら `draft`、Play の初期設定が終わったら `completed` にする。
+初期設定が終わるまで API が `draft`（下書き）しか受け付けないため。`completed` にすると、内部テスターへそのまま届く。
+送り先は内部テストに固定してあり、クローズド・オープン・製品版へは出ない。
+
+### Google の認証（鍵なし）
+
+FAD と Google Play へは、GitHub が job ごとに出す短い身分証で入る（Workload Identity Federation）。期限の切れる token も、JSON の鍵も持たない。
+
+| 物 | 名前 |
+|---|---|
+| 身分証を確かめる所 | プロジェクト `equus-anatomy` の `workloadIdentityPools/github/providers/github` |
+| 配信用のサービスアカウント | `app-delivery@equus-anatomy.iam.gserviceaccount.com` |
+
+- 使えるのは、登録したリポジトリの `main` で動く job だけ。フォークや PR からは入れない。stg を feature ブランチから配る時は、そのブランチを一時的に足す
+- 権限は、Firebase App Distribution の管理・Firebase の閲覧と、Play Console の「テストトラックへのリリース」だけ。本番リリースの権限は付けない
 
 ### store-build.yml の入力
 
@@ -73,19 +86,13 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 | `ANDROID_KEYSTORE_PASSWORD` | 同上 | 既存 |
 | `ANDROID_KEY_ALIAS` | 同上 | 既存 |
 | `ANDROID_KEY_PASSWORD` | 同上 | 既存 |
-| `PLAY_SERVICE_ACCOUNT_JSON` | Google Play Developer API のサービスアカウント鍵（JSON 本文そのまま） | **新規。Play へ送る時だけ要る** |
 | `ASC_KEY_ID` / `ASC_ISSUER_ID` / `ASC_KEY_P8` | App Store Connect API キー | 既存（`deliver.yml` / `ios-testflight.yml`） |
 | `MATCH_PASSWORD` / `MATCH_SSH_KEY` | match の証明書リポジトリ（`ritmo-inc/apple-certificate`） | 既存 |
 
-`PLAY_SERVICE_ACCOUNT_JSON` を作る手順の要点:
-
-1. Google Cloud でサービスアカウントを作り、JSON 鍵を発行する（Google Play Android Developer API を有効化）
-2. Play Console →「ユーザーと権限」でそのサービスアカウントを招待し、このアプリに「リリースの管理（テストトラック）」相当の権限だけを付ける（本番リリース権限は付けない方が安全）
-3. JSON の中身をそのまま secret に入れる
-
 ## Google Play の初回だけ人がやること
 
-- Play Console でアプリ（`com.equusanatomy.app`）を作成する。API ではアプリを作れない
+- Play Console でアプリ（`com.equusanatomy.app`）を作成する。API ではアプリを作れない。**「有料」で作る**（下の「価格」）
+- 配信用のサービスアカウントを「ユーザーと権限」で招待する
 - **最初の 1 本の AAB は Play Console から手でアップロードする**。Play API は「一度も AAB が上がっていないアプリ」への送信を受け付けない。`deliver.yml` の artifact に残る AAB を落として Console の内部テストに上げる
 - Play App Signing の登録（下記）
 
@@ -111,7 +118,8 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 | 画像の権利 | `assets/anatomy/PROVENANCE.md` の確認（#42）が済むまで提出不可 |
 | 獣医監修 | #13 の結果に合わせて説明文の【ご注意】を更新する |
 | ストア文言 | `fastlane/metadata/` は下書き。最終化は人 |
-| 価格・配信国 | 未定（無料想定なら課金設定は不要） |
+| 価格 | **有料で売る予定（持ち主の決定 2026-12-31）。金額は未定。** Google Play は、一度無料で出したアプリを有料に変えられない（[公式](https://support.google.com/googleplay/android-developer/answer/6334373)）ので「無料」を選ばない。有料のアプリも、内部テストの人は無料で入れられる（[公式](https://support.google.com/googleplay/android-developer/answer/9845334)） |
+| 配信国 | 未定 |
 
 ### App Store Connect
 
@@ -134,7 +142,7 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 | 項目 | 値 / 状態 |
 |---|---|
 | デベロッパーアカウント | 未確認（登録料・本人確認が要る） |
-| サービスアカウント | `PLAY_SERVICE_ACCOUNT_JSON`（新規） |
+| サービスアカウント | `app-delivery@equus-anatomy.iam.gserviceaccount.com`（上の「Google の認証」） |
 | アプリのアクセス権 | 全機能がログイン不要で使える |
 | 広告 | 含まない |
 | コンテンツのレーティング（IARC） | 人が回答。暴力・性・薬物・ギャンブル・UGC はいずれも「なし」。解剖図（内臓を含む）の扱いは質問の文言を見て判断 |

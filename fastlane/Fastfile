@@ -29,8 +29,6 @@ platform :ios do
       app: app,
       output_file: devices_file,
     }
-    firebase_token = ENV["FIREBASE_AUTH_TOKEN"] || ENV["FIREBASE_TOKEN"]
-    udid_options[:firebase_cli_token] = firebase_token unless firebase_token.to_s.empty?
     firebase_app_distribution_get_udids(**udid_options)
 
     device_count = File.exist?(devices_file) \
@@ -308,8 +306,9 @@ end
 platform :android do
   desc "AAB を Google Play の内部テストトラックへ上げる（status は draft か completed。validate_only:true で検証のみ。一般公開・審査提出はしない）"
   lane :play_internal do |options|
-    json_key = ENV["PLAY_SERVICE_ACCOUNT_JSON"]
-    UI.user_error!("PLAY_SERVICE_ACCOUNT_JSON が必要です") if json_key.to_s.empty?
+    # google-github-actions/auth が置く、その job の間だけ使える認証の設定。鍵は入っていない
+    credentials = ENV["GOOGLE_APPLICATION_CREDENTIALS"]
+    UI.user_error!("Google の認証が無い（GOOGLE_APPLICATION_CREDENTIALS）") if credentials.to_s.empty?
 
     repo_root = File.expand_path("..", __dir__)
     aab = options[:aab] || File.join(repo_root, "android", "app", "build", "outputs", "bundle", "release", "app-release.aab")
@@ -325,7 +324,7 @@ platform :android do
     # track は引数で変えられんよう internal に固定する。production へ上げる判断は Play Console で人がやる
     upload_to_play_store(
       package_name: APP_IDENTIFIER,
-      json_key_data: json_key,
+      json_key: credentials,
       aab: aab,
       track: "internal",
       release_status: status,

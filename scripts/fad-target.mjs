@@ -1,8 +1,7 @@
 // 配布の前に、行き先（Firebase App Distribution のアプリとグループ）を決めて $GITHUB_OUTPUT へ出す。
 // アプリの ID の正本は app.json。
 //
-// usage: FAD_TARGET=prod|stg FAD_PLATFORM=android|ios|both GITHUB_REF_NAME=main FIREBASE_TOKEN=... \
-//          node scripts/fad-target.mjs
+// usage: FAD_TARGET=prod|stg FAD_PLATFORM=android|ios|both GITHUB_REF_NAME=main node scripts/fad-target.mjs
 import { appendFileSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'

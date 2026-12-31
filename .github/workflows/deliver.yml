@@ -67,8 +67,14 @@ on:
 
 permissions:
   contents: read
+  # Google に身分証を見せるため
+  id-token: write
 
 env:
+  # 鍵は持たない。GitHub が発行する短い身分証を、Google がその場で確かめる（doc/store/README.md）。
+  # 下の2つは名前で、秘密ではない
+  GOOGLE_WIF_PROVIDER: projects/318538396032/locations/global/workloadIdentityPools/github/providers/github
+  GOOGLE_DELIVERY_ACCOUNT: app-delivery@equus-anatomy.iam.gserviceaccount.com
   TARGET: ${{ inputs.target || 'prod' }}
   # push の時は inputs が空なので、true として扱う
   TO_STORES: ${{ (github.event_name == 'push' || inputs.stores) && (inputs.target || 'prod') == 'prod' }}
@@ -96,9 +102,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
       - id: target
         env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
           FAD_TARGET: ${{ env.TARGET }}
           FAD_PLATFORM: ${{ inputs.platform || 'both' }}
         run: node scripts/fad-target.mjs
@@ -114,7 +123,6 @@ jobs:
       # 送信の途中で殺すと配布先に中途半端な状態が残るので殺さない
       cancel-in-progress: false
     env:
-      HAS_PLAY_KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
       EXPECTED_ID: ${{ needs.preflight.outputs.android_id }}
       APK: android/app/build/outputs/apk/release/app-release.apk
     steps:
@@ -179,9 +187,13 @@ jobs:
           [ -x "${APKSIGNERS[-1]}" ] || { echo "apksigner が無い"; exit 1; }
           "${APKSIGNERS[-1]}" verify --print-certs "$APK" | head -5
 
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+
       - name: Distribute to Firebase App Distribution
         env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
           FAD_APP: ${{ needs.preflight.outputs.android_app }}
           FAD_GROUP: ${{ needs.preflight.outputs.android_group }}
         run: |
@@ -197,15 +209,9 @@ jobs:
           path: ${{ env.APK }}
           retention-days: 14
 
-      - name: Explain why Google Play is skipped
-        if: env.TO_STORES == 'true' && env.HAS_PLAY_KEY != 'true'
-        run: |
-          echo "::warning::PLAY_SERVICE_ACCOUNT_JSON が無いので Google Play へは送っていない（用意の仕方は doc/store/README.md）"
-          echo "- Google Play: 送っていない（鍵が未登録）" >> "$GITHUB_STEP_SUMMARY"
-
       # APK の後に同じ作業場所で作る。JS の束と arm64 の成果は使い回され、残りの ABI だけが増える
       - name: Build release AAB (all ABIs)
-        if: env.TO_STORES == 'true' && env.HAS_PLAY_KEY == 'true'
+        if: env.TO_STORES == 'true'
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -214,26 +220,30 @@ jobs:
 
       # Play は最初の1本だけ API から受け取らない。その1本は人がここから落として Console で上げる
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.TO_STORES == 'true' && env.HAS_PLAY_KEY == 'true'
+        if: env.TO_STORES == 'true'
         with:
           name: equus-android-release.aab
           path: android/app/build/outputs/bundle/release/app-release.aab
           retention-days: 14
 
       - uses: ruby/setup-ruby@e81a8fa391b11a595c1b7ed84177cc0fe02faf83 # v1.328.0
-        if: env.TO_STORES == 'true' && env.HAS_PLAY_KEY == 'true'
+        if: env.TO_STORES == 'true'
         with:
           ruby-version: '3.3'
           bundler-cache: true
 
       - name: Send AAB to Google Play (internal track)
-        if: env.TO_STORES == 'true' && env.HAS_PLAY_KEY == 'true'
+        if: env.TO_STORES == 'true'
         env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          # Play の初期設定が終わるまで API は draft しか受け付けない。終わったら変数を completed にすると、
-          # 内部テスターへそのまま届く
-          PLAY_RELEASE_STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}
+          # Play Console にアプリができるまでは空。draft にすると下書きで送り、
+          # Play の初期設定が終わったら completed にすると内部テスターへそのまま届く
+          PLAY_RELEASE_STATUS: ${{ vars.PLAY_RELEASE_STATUS }}
         run: |
+          if [ -z "$PLAY_RELEASE_STATUS" ]; then
+            echo "::warning::変数 PLAY_RELEASE_STATUS が空なので Google Play へは送っていない（用意の仕方は doc/store/README.md）"
+            echo "- Google Play: 送っていない（Play Console の用意がまだ）" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           bundle exec fastlane android play_internal "status:$PLAY_RELEASE_STATUS"
           echo "- Google Play: 内部テストへ送った（\`$PLAY_RELEASE_STATUS\`）" >> "$GITHUB_STEP_SUMMARY"
 
@@ -322,9 +332,13 @@ jobs:
             "appstore:$TO_STORES" \
             "provision:$PROVISION"
 
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+
       - name: Distribute to Firebase App Distribution
         env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
           FAD_APP: ${{ needs.preflight.outputs.ios_app }}
           FAD_GROUP: ${{ needs.preflight.outputs.ios_group }}
         run: |
