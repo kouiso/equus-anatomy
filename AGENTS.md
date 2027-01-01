@@ -47,3 +47,7 @@ node scripts/check-agent-entrypoints.mjs   # 本ファイルと各 AI の入口�
 
 - この repo のボードの設定は `.github/scrum-board.yml` にある
 - 手順は global skill `scrum-board` に従う
+
+## PR の共通ルール
+
+PR の共通ルール（証跡・点検表・承認・マージの条件）は `.agents/skills/pr-rules/SKILL.md` が正本。PR を作る時・レビューする時は、まず pr-rules を読む。
