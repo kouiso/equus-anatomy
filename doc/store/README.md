@@ -17,23 +17,44 @@
 
 | 経路 | ワークフロー | 何をするか | 外へ送るか |
 |---|---|---|---|
-| **自動の配布** | **`deliver.yml`** | アプリに入る物が変わって main に入ると、検証版（stg）を作る。`target=prod` で流すと本番の APK / AAB / IPA を作る | stg は FAD だけ。prod は FAD・Google Play 内部テスト・TestFlight 内部テスト。審査と一般公開はしない |
+| **自動の配布** | **`deliver.yml`** | アプリに入る物が変わって main に入ると、本番の ID の APK / IPA を作って配る。手で流して `stores` を付けた時だけ AAB とストア用の IPA も作る | 自動は FAD だけ。`stores` を付けると Google Play 内部テストと TestFlight 内部テストにも送る。審査と一般公開はしない |
 | TestFlight の外部テスト | `ios-testflight.yml` | 外部グループへの配布と Beta App Review を手で行う | TestFlight へアップロード（Beta App Review 提出は入力で明示した時だけ） |
 | **ストア用ビルド** | **`store-build.yml`** | AAB / App Store 署名 IPA を作る。artifact に残すのは AAB だけで、IPA は job の外に出さない | **既定は送らない**（下表） |
 
 ### deliver.yml が送る条件
 
-揃っていない行き先は飛ばし、残りは届ける。飛ばした理由は実行結果のページに出る。
+FAD は Android と iOS の両方がそろった時だけ配る。先に下の物を全部確かめ、片方でも欠ければ足りない物の名前を出して、どちらも配らずに止まる。
+ストアのテスト用（`stores`）は FAD の後に送る。揃っていなければそこだけ飛ばし、理由を実行結果のページに出す。
 
 | 行き先 | 要る物 | 無い時 |
 |---|---|---|
-| FAD | 下の「Google の認証」と、Firebase に登録した `com.equusanatomy.app` と `com.equusanatomy.app.stg`（それぞれ Android・iOS） | ビルドの前に止まる |
+| FAD | 下の「Google の認証」、Firebase に登録した `com.equusanatomy.app`（Android・iOS）とテスターのグループ、下の「必要な GitHub secrets」、証明書リポジトリの Apple Distribution の証明書と `com.equusanatomy.app` の AdHoc の profile | ビルドの前に止まる |
 | Google Play 内部テスト | 下の「初回だけ人がやること」と、GitHub の変数 `PLAY_RELEASE_STATUS` | 変数が空なら warning を出して飛ばす（AAB は artifact に残る） |
 | TestFlight 内部テスト | App Store Connect の `com.equusanatomy.app` の枠（API では作れない）と App Store 用の profile。届くには TestFlight の内部テストのグループも要る（「自動配信」を入れて作り、テスターを足す） | 枠か profile が無ければ warning を出して飛ばす。グループが無い時は、送れてもテスターには届かない |
 
 `PLAY_RELEASE_STATUS` は、Play Console にアプリを作って最初の1本を上げたら `draft`、Play の初期設定が終わったら `completed` にする。
 初期設定が終わるまで API が `draft`（下書き）しか受け付けないため。`completed` にすると、内部テスターへそのまま届く。
 送り先は内部テストに固定してあり、クローズド・オープン・製品版へは出ない。
+
+iOS の最初の profile は、人が `deliver.yml` を main で `target=prod`・`provision_ios` を付けて1回流して作る。App ID の登録と profile の作成を Apple 側で行い、そのまま両方の OS を FAD へ配る。
+
+### いつ何を流すか
+
+| 場面 | 流す物 | 起きる事 |
+|---|---|---|
+| ふだんの PR | 何もしない（`ci.yml`） | 型・単体・e2e だけ。アプリは配らない |
+| 配布に関わるファイルを変えた PR | 何もしない（`deliver.yml` が dry run で動く） | 前提の確認と、そろっている OS のビルドと署名の検査だけ。配らず、成果物も残さない |
+| main に入った後 | 何もしない（`deliver.yml`） | FAD の本番のテスターへ両方の OS が届く |
+| ストアへ出す直前 | `deliver.yml` を main で `target=prod`・`stores` | FAD に加えて、Google Play と TestFlight の内部テストへ送る。審査と公開は人が各コンソールで行う |
+| 配らずに全部確かめたい | `deliver.yml` を main で `dry_run` | Google の認証と Firebase の登録まで見て、ビルドと署名を確かめる |
+
+失敗した時は、実行結果のページの上に出る「足りない」「配っていない」の行を先に見る。
+
+| 表示 | 直し方 |
+|---|---|
+| 足りない（android / ios） | 名前の出た物を用意して「全部を再実行」 |
+| 配っていない（main に新しい配布がある） | 直さなくてよい。新しい方が届く。`provision_ios` で流した物なら、今の main で流し直す |
+| `iOS を作って配る`・`Android を配る` の失敗 | 「失敗した job だけ再実行」。同じコミットのリリースが FAD にあれば新しく作らない |
 
 ### Google の認証（鍵なし）
 
@@ -44,7 +65,7 @@ FAD と Google Play へは、GitHub が job ごとに出す短い身分証で入
 | 身分証を確かめる所 | プロジェクト `equus-anatomy` の `workloadIdentityPools/github/providers/github` |
 | 配信用のサービスアカウント | `app-delivery@equus-anatomy.iam.gserviceaccount.com` |
 
-- 使えるのは、登録したリポジトリの `main` で動く job だけ。フォークや PR からは入れない。stg を feature ブランチから配る時は、そのブランチを一時的に足す
+- 使えるのは、登録したリポジトリの `main` で動く job だけ。フォークや PR からは入れない（PR の dry run では Google の認証と Firebase の登録を確かめられない）。stg を feature ブランチから配る時は、そのブランチを一時的に足す
 - 権限は、Firebase App Distribution の管理・Firebase の閲覧と、Play Console の「テストトラックへのリリース」だけ。本番リリースの権限は付けない
 - Firebase の権限は、下のプロジェクトにそれぞれ付ける
 
@@ -99,9 +120,9 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 
 ## Google Play の初回だけ人がやること
 
-- Play Console でアプリ（`com.equusanatomy.app`）を作成する。API ではアプリを作れない。**「有料」で作る**（下の「価格」）。下線入りの ID で作った枠は ID を変えられないので使わない
+- Play Console でアプリ（`com.equusanatomy.app`）を作成する。API ではアプリを作れない。**「無料」で作る**（下の「価格」）。下線入りの ID で作った枠は ID を変えられないので使わない
 - 配信用のサービスアカウントを「ユーザーと権限」で招待する
-- **最初の 1 本の AAB は Play Console から手でアップロードする**。Play API は「一度も AAB が上がっていないアプリ」への送信を受け付けない。`deliver.yml` の artifact に残る AAB を落として Console の内部テストに上げる
+- **最初の 1 本の AAB は Play Console から手でアップロードする**。Play API は「一度も AAB が上がっていないアプリ」への送信を受け付けない。`deliver.yml` を `stores` 付きで流し、artifact に残る AAB を落として Console の内部テストに上げる
 - Play App Signing の登録（下記）
 
 ### Play App Signing（提出時に決めること）
@@ -126,7 +147,7 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 | 画像の権利 | `assets/anatomy/PROVENANCE.md` の確認（#42）が済むまで提出不可 |
 | 獣医監修 | #13 の結果に合わせて説明文の【ご注意】を更新する |
 | ストア文言 | `fastlane/metadata/` は下書き。最終化は人 |
-| 価格 | **有料で売る予定（持ち主の決定 2026-12-31）。金額は未定。** Google Play は、一度無料で出したアプリを有料に変えられない（[公式](https://support.google.com/googleplay/android-developer/answer/6334373)）ので「無料」を選ばない。有料のアプリも、内部テストの人は無料で入れられる（[公式](https://support.google.com/googleplay/android-developer/answer/9845334)） |
+| 価格 | **無料で公開し、後から買い切りのアプリ内課金を足す。金額は未定。** Google Play は、一度無料で出したアプリを有料に変えられない（[公式](https://support.google.com/googleplay/android-developer/answer/6334373)）ので、売るのはアプリ本体ではなくアプリ内課金にする |
 | 配信国 | 未定 |
 
 ### App Store Connect

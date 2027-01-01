@@ -1,8 +1,8 @@
 name: r2-flutter-build
 
-# r2-gallery の main を見に行き、前に配った時から変わっていれば APK を作って FAD へ届ける。
+# 手で流すと r2-gallery の APK を作る。distribute を付けた時だけ FAD へ届ける。
 # 署名の鍵と、APK に入れる接続トークンがこのリポにだけあるので、ビルドもここでする。
-# 変わっていない回は SHA を比べるだけで終わる。Firebase の認証と行き先のアプリはビルドの前に確かめる。
+# Firebase の認証と行き先のアプリはビルドの前に確かめる。
 on:
   workflow_dispatch:
     inputs:
@@ -20,8 +20,6 @@ on:
         type: boolean
         default: false
         required: false
-  schedule:
-    - cron: "7,37 * * * *"
 
 permissions:
   # 配布済みの SHA をこのリポジトリの STATE_BRANCH へ書く。r2-gallery 側へ書く権限は使わない

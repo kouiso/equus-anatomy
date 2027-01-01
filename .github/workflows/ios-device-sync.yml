@@ -14,14 +14,13 @@ on:
         default: ''
         type: string
       rebuild:
-        description: 新規端末を検出したら stg の iOS を配り直す（本番は deliver.yml を target=prod・provision_ios で流す）
+        description: 新規端末を検出したら iOS を FAD へ配り直す
         required: false
         default: true
         type: boolean
   schedule:
     # テスターが UDID を提出した後、こちらが何もしなくても
-    # 最悪1日で Apple への端末の登録と、stg の配り直しまで自動で終わる。
-    # 本番は人が deliver.yml を target=prod・provision_ios で流した時に届く。
+    # 最悪1日で Apple への端末の登録と、FAD への配り直しまで自動で終わる。
     # 6時間毎だと端末が増えない日も毎回 FAD / ASC API を叩くだけなので日次に間引いた
     - cron: '7 3 * * *'
 
@@ -129,7 +128,7 @@ jobs:
           fad_post "https://firebaseappdistribution.googleapis.com/v1/projects/$FAD_PROJECT_NUMBER/groups/$FAD_GROUP:batchJoin" "$join_body"
           echo "batchJoin: $TESTER_EMAIL -> $FAD_GROUP"
           # テスター側の操作（招待受諾→UDID提出）だけが待ちになる。
-          # それ以降は schedule の sync-devices が端末を登録する。本番は、その後に人が流して届く
+          # それ以降は schedule の sync-devices が端末の登録と配り直しまで進める
 
       # 誰がいつ招待されたかを Firestore の testerInvitations 台帳に残す。
       # sync-devices 側は testerDevices コレクションへ端末を書く
@@ -382,15 +381,16 @@ jobs:
           # WHY: provision_ios:true を付けると deliver.yml 側の match が
           # force_for_new_devices で profile を作り直してから署名するので、
           # ここでは match を別途回さず再配布に委譲する。
-          # 行き先は stg。新しい ID の本番をまだ配っていないので、無人の実行から本番のテスターへは出さない。
-          # 本番を配る時は provision_ios=true を付ければ、ここで登録した端末も入る
+          # 無人の実行なので、送るのは FAD だけ。TestFlight へは出さない。
+          # 新しい ID の最初の profile は作らない（deliver.yml が止める）。人が1回流して作る
           gh workflow run deliver.yml --ref main \
             -f platform=ios \
-            -f target=stg \
+            -f target=prod \
+            -f stores=false \
             -f provision_ios=true \
             -f release_notes="device sync ($(date +%Y-%m-%d))"
-          echo "deliver.yml (ios, stg, provision_ios=true) を起動した"
-          echo "- 新しい端末を登録し、stg の再配布を起動した。本番のテスターへ届けるには、deliver.yml を target=prod・provision_ios で流す" >> "$GITHUB_STEP_SUMMARY"
+          echo "deliver.yml (ios, prod, FAD だけ, provision_ios=true) を起動した"
+          echo "- 新しい端末を登録し、FAD への再配布を起動した" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save device set cache
         # WHY: 明示 if は既定の success() チェックを上書きするので success() を

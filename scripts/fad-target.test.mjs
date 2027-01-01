@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { pickAppId } from './fad-app.mjs'
-import { planTarget } from './fad-target.mjs'
+import { missingGroup, planTarget } from './fad-target.mjs'
 
 const expo = { android: { package: 'com.example.app' }, ios: { bundleIdentifier: 'com.example.app' } }
 
@@ -12,6 +12,8 @@ test('本番は main だけ、OS ごとのグループへ', () => {
     { os: 'ios', id: 'com.example.app', group: 'equus-testers-ios' },
   ])
   assert.throws(() => planTarget({ target: 'prod', platform: 'both', ref: 'feat/x', expo }), /main からのみ/)
+  // 何も配らない実行だけは、枝からでも本番の ID を出せる
+  assert.equal(planTarget({ target: 'prod', platform: 'ios', ref: '358/merge', expo, dryRun: true })[0].id, 'com.example.app')
 })
 
 test('stg は枝からも出せて、別の ID と検証用のグループになる', () => {
@@ -39,4 +41,11 @@ test('ID が完全に一致するアプリだけを選ぶ', () => {
 test('認証切れや壊れた出力を、アプリ無しと取り違えない', () => {
   assert.throws(() => pickAppId(JSON.stringify({ status: 'error', error: '401' }), 'x'), /取れない: 401/)
   assert.throws(() => pickAppId('', 'x'), /読めない/)
+})
+
+test('グループが無い時は名前を返し、読めない時は有る事にしない', async () => {
+  const status = (code) => async () => ({ status: code, ok: code === 200 })
+  assert.equal(await missingGroup('1', 'g', 't', status(200)), '')
+  assert.match(await missingGroup('1', 'g', 't', status(404)), /グループ g/)
+  await assert.rejects(missingGroup('1', 'g', 't', status(403)), /HTTP 403/)
 })

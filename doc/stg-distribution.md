@@ -22,22 +22,23 @@ issue #240。EQUUS の検証用配布。本番とは別のアプリ（`.stg` サ
 
 ## 配布する
 
-main に入った変更は、自動で stg に届く。見て良ければ、同じ main を `target=prod` で流して本番のテスターとストアのテスト用へ出す。
-手で流す時は GitHub Actions → `Deliver` → Run workflow:
+main に入った変更は、本番の ID で FAD へ自動で届く（[doc/store/README.md](store/README.md)）。stg は手で流した時だけ配る。
+GitHub Actions → `Deliver` → Run workflow:
 
 | 入力 | 意味 |
 |---|---|
 | Use workflow from | 配布したいコードのブランチ。prod は `main` 固定（main 以外で prod を選ぶとガードが落とす）。stg は feature ブランチからも回せる |
 | platform | android / ios / both |
-| target | `stg` = 検証版（既定）。`prod` = 本番 |
+| target | `prod` = 本番（既定）。`stg` = 検証版 |
 | provision_ios | iOS の profile を match で作り直す（stg 初回・端末追加時のみ ON） |
 | stores | stg では使わん（ストアへは送らん） |
 | release_notes | テスターに見せる文面。空なら `<target> <sha>` |
+| dry_run | 配らず、前提・ビルド・署名だけを確かめる |
 
 stg 初回（iOS）は `target=stg` + `provision_ios=true` で `.stg` の adhoc profile を作りながら配布する。
 以降は `provision_ios=false` でよい。端末を増やす時だけ再度 true にする。
 
-落ち方の見方: `行き先と認証の確認` が落ちた=target・ref の不一致、Firebase の認証切れ、または Firebase にその ID のアプリが無い。`Verify applicationId/bundle id` が落ちた=ビルド物の id が target と違う（app.config.ts・prebuild の確認）。
+落ち方の見方: `前提の確認` が落ちた=足りない物がある。名前は実行結果のページに出る。`Verify applicationId/bundle id` が落ちた=ビルド物の id が target と違う（app.config.ts・prebuild の確認）。
 
 ## テスターを stg に入れる
 
@@ -48,9 +49,9 @@ stg 初回（iOS）は `target=stg` + `provision_ios=true` で `.stg` の adhoc 
 
 `.stg` の adhoc profile は本番と同じ Apple 登録端末群を使う。本番テスターの端末は追加手続きなしで stg も入る。
 
-`ios-device-sync.yml` は Firebase のプロジェクト単位で端末の UDID を読むので、stg にしか居ないテスターの端末も登録する。新しい端末があれば stg の iOS を配り直す（毎日の定期実行か、`rebuild` を付けた手動実行）。
+`ios-device-sync.yml` は Firebase のプロジェクト単位で端末の UDID を読むので、stg にしか居ないテスターの端末も登録する。新しい端末があれば本番の iOS を FAD へ配り直す（毎日の定期実行か、`rebuild` を付けた手動実行）。stg は配り直さないので、下の 2 で流す。
 
-起動した配布が失敗した時や `rebuild` を外して流した時も、端末の一覧は保存されることがあり、同じ一覧では配り直さない。起動された `deliver.yml` の結果を確かめ、届いていなければ `target=stg` + `provision_ios=true` で直接流す。
+起動した配布が失敗した時や `rebuild` を外して流した時も、端末の一覧は保存されることがあり、同じ一覧では配り直さない。起動された `deliver.yml` の結果を確かめ、届いていなければ `platform=ios`・`target=prod`・`provision_ios=true` で直接流す。
 
 定期実行を待たずに手で足す時:
 
@@ -79,7 +80,7 @@ Firebase へは鍵なしで入る（`doc/store/README.md` の「Google の認証
 - **別 FAD アプリ（`.stg`）にした**: 同一アプリの別グループだと「本番と同じアプリ id の別ビルド」になり端末で見分けがつかん。バリアント分離でホーム画面に2つ並ぶ。2026-10 の develop 運用でも同じ形で実配布できた（iOS 2026-10-11 run 成功）
 - **stg グループは `stg-testers` 共通**: 2026-10 に作った既存グループで、当面の名簿は内部のみ。prod は OS 別（#232: 共通だと使わん OS の通知が届く）だが、stg の人数が増えたら `stg-testers-android` / `stg-testers-ios` を作って同じ形に割る
 - **prod は main 限定**: 未マージのコードを本番テスターへ出せないようにする。stg は検証用途なので feature ブランチからの試し配布を許す
-- **device-sync の配り直し先は stg**: 新しい ID の本番をまだ配っていないので、無人の実行から本番のテスターへは出さない。本番へは人が `deliver.yml` を `target=prod` + `provision_ios=true` で流す
+- **device-sync の配り直し先は本番の FAD**: 自動の配布と行き先を揃える。無人の実行では、新しい ID の最初の profile を作らず、ストアへも送らない
 
 ## 残件（局長待ち）
 

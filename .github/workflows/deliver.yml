@@ -1,19 +1,29 @@
 name: Deliver
 
-# main に入ったアプリの変更を、まず stg（検証用の .stg アプリ）で自動で届ける。
-# 見て良ければ、同じ main を target=prod で流す。本番のテスター・Google Play・TestFlight へはこの時だけ届く。
+# main に入ったアプリの変更を、本番の ID のアプリとして FAD のテスターへ自動で届ける。
+# Google Play と TestFlight の内部テストへは、人が target=prod・stores で流した時だけ送る。
 #
-#   preflight (Linux) ─┬─ android (Linux) ─ Firebase App Distribution / Google Play 内部テスト
-#                      └─ ios     (macOS) ─ Firebase App Distribution / TestFlight 内部テスト
+#   preflight (Linux) → android (Linux) → ios (macOS。作って配る) → android-deliver (Linux。配る)
+#
+# 片方だけが届かないための決まり:
+# - 両方の OS の認証・行き先・証明書・profile を先に全部見て、1つでも欠ければどちらも配らない
+# - 配る段は、両方のビルドと署名が終わった後ろにまとめる。IPA は job の外に出さないので、iOS は作った job で配る
+# - iOS を配った後に Android で落ちた時は「失敗した job だけ再実行」で続きから終わる。iOS は配り直されない
+# - 全部を再実行しても、同じコミットのリリースが FAD にあれば新しく作らない（scripts/fad-release.mjs）
+#
+# 古い版が最後に残らないための決まり:
+# - push の実行は1列に並び、待ち行列に残るのは最新だけ。配っている途中の物は止めない
+# - 配る直前に、main の新しい配布が無いかを見る。あれば配らずに正常に終わる（scripts/deliver-current.sh）
+# - 頼んで流した実行と再実行は push と別の列なので、待っている push を置き換えない
 #
 # 無駄に回さないための決まり:
 # - アプリに入る物が変わった push だけで動く。文書・テスト・Web だけの変更では動かない
-# - macOS は Xcode が要る ios の job だけ。認証と行き先の確認は先に Linux で済ませ、そこで落ちる物では macOS を起こさない
 # - iOS の archive は1回。同じ archive から AdHoc 用と App Store 用の2つを書き出す
 # - 型・単体・e2e は PR と main の ci.yml が見ているので、ここでは繰り返さない
-# - 続けてマージした時、待ち行列に残るのは最新の push だけ（concurrency）。配っている途中の物は止めない。
-#   頼んで流した実行（prod・端末追加）は push と別の列なので、置き換わって消えることは無い
 # - ランナーは標準の物だけ。larger runner は公開リポジトリでも課金される
+#
+# 配布に関わるファイルを変えた PR では、何も配らず、成果物も残さずに、ビルドと署名と前提だけを確かめる。
+# Google の認証は main の job にしか許していないので、PR では確かめられない。main で dry_run を選べばそこまで見る。
 #
 # 審査への提出と一般公開はここからは行わない。人が各コンソールで判断する。
 
@@ -33,6 +43,14 @@ on:
       - fastlane/Fastfile
       - scripts/patch-android-signing.ts
       - .github/workflows/deliver.yml
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/deliver.yml
+      - fastlane/Fastfile
+      - scripts/patch-android-signing.ts
+      - scripts/deliver-*
+      - scripts/fad-target.mjs
   workflow_dispatch:
     inputs:
       platform:
@@ -45,9 +63,9 @@ on:
           - android
           - ios
       target:
-        description: 配布先（stg=検証用 .stg アプリ / prod=本番のテスター。prod は main からのみ）
+        description: 配布先（prod=本番のテスター。main からのみ / stg=検証用 .stg アプリ）
         required: true
-        default: stg
+        default: prod
         type: choice
         options:
           - prod
@@ -55,7 +73,7 @@ on:
       stores:
         description: Google Play と TestFlight のテスト用にも送る（prod だけ）
         required: false
-        default: true
+        default: false
         type: boolean
       provision_ios:
         description: iOS の App ID と profile を作る/更新する（新しい ID の初回・端末追加時）
@@ -67,37 +85,65 @@ on:
         required: false
         default: ''
         type: string
+      dry_run:
+        description: 何も配らず、前提・ビルド・署名だけを確かめる
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
-  # Google に身分証を見せるため
-  id-token: write
+
+concurrency:
+  group: deliver-${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'push' && github.run_attempt == 1 && 'push' || github.run_id) }}
+  # 送信の途中で殺すと配布先に中途半端な状態が残る。何も送らない PR の実行だけは新しい物に替える
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # 鍵は持たない。GitHub が発行する短い身分証を、Google がその場で確かめる（doc/store/README.md）。
   # 下の2つは名前で、秘密ではない
   GOOGLE_WIF_PROVIDER: projects/318538396032/locations/global/workloadIdentityPools/github/providers/github
   GOOGLE_DELIVERY_ACCOUNT: app-delivery@equus-anatomy.iam.gserviceaccount.com
-  # push の時は inputs が空。本番へは、選んで流した時だけ出す
-  TARGET: ${{ inputs.target || 'stg' }}
+  # push と PR の時は inputs が空
+  TARGET: ${{ inputs.target || 'prod' }}
   TO_STORES: ${{ inputs.target == 'prod' && inputs.stores == true }}
+  DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run == true }}
+  # 同じコミットを二重に配らないための目印。端末を足す時は同じコミットを配り直すのが目的なので、実行ごとに分ける
+  DELIVERY_KEY: ${{ inputs.provision_ios && format('{0}/{1}', github.sha, github.run_id) || github.sha }}
   RELEASE_NOTES: ${{ inputs.release_notes || github.event.head_commit.message || format('{0} {1}', inputs.target, github.sha) }}
   FASTLANE_SKIP_UPDATE_CHECK: '1'
 
 jobs:
   preflight:
-    name: 行き先と認証の確認
-    # fork の main への push では動かさない（secrets が無く必ず落ちる）
-    if: github.repository == 'kouiso/equus-anatomy'
+    name: 前提の確認
+    # fork の main への push では動かさない（secrets が無く必ず落ちる）。
+    # PR は署名の鍵を使うので、このリポジトリの枝から持ち主が出した物だけにする
+    if: >-
+      github.repository == 'kouiso/equus-anatomy' && (github.event_name != 'pull_request' ||
+      (github.event.pull_request.draft != true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == github.repository_owner))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # 追い越されていないかを見るため
+      actions: read
+      # Google に身分証を見せるため
+      id-token: write
     outputs:
+      current: ${{ steps.current.outputs.current }}
+      dry_run: ${{ env.DRY_RUN }}
+      android_ready: ${{ steps.verdict.outputs.android_ready }}
+      ios_ready: ${{ steps.verdict.outputs.ios_ready }}
       android_id: ${{ steps.target.outputs.android_id }}
       android_app: ${{ steps.target.outputs.android_app }}
       android_group: ${{ steps.target.outputs.android_group }}
       ios_id: ${{ steps.target.outputs.ios_id }}
       ios_app: ${{ steps.target.outputs.ios_app }}
       ios_group: ${{ steps.target.outputs.ios_group }}
+    env:
+      FAD_PLATFORM: ${{ inputs.platform || 'both' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -105,26 +151,95 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+      - name: Stop if a newer delivery exists
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "DELIVER_MISSING=$RUNNER_TEMP/missing.tsv" >> "$GITHUB_ENV"
+          : > "$RUNNER_TEMP/missing.tsv"
+          bash scripts/deliver-current.sh
+
+      - name: Setup match deploy key
+        env:
+          MATCH_SSH_KEY: ${{ secrets.MATCH_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "$MATCH_SSH_KEY" > ~/.ssh/equus_match_key
+          chmod 600 ~/.ssh/equus_match_key
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          echo 'GIT_SSH_COMMAND=ssh -i ~/.ssh/equus_match_key -o IdentitiesOnly=yes' >> "$GITHUB_ENV"
+
+      - name: Check signing materials
+        env:
+          MATCH_GIT_URL: git@github.com:ritmo-inc/apple-certificate.git
+          # 新しい ID の最初の profile は人が流した時だけ作る。端末の確認の定期実行には作らせない
+          ALLOW_NEW_PROFILE: ${{ inputs.provision_ios == true && github.actor != 'github-actions[bot]' }}
+          HAS_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          HAS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+          HAS_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+          HAS_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID != '' }}
+          HAS_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID != '' }}
+          HAS_ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 != '' }}
+          HAS_MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD != '' }}
+          HAS_MATCH_SSH_KEY: ${{ secrets.MATCH_SSH_KEY != '' }}
+        run: bash scripts/deliver-signing-check.sh
+
+      - id: google
+        if: github.event_name != 'pull_request'
+        # ここで止めず、足りない物をまとめて出してから止める
+        continue-on-error: true
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
           service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
-      - id: target
+          token_format: access_token
+
+      - name: Resolve targets
+        id: target
         env:
           FAD_TARGET: ${{ env.TARGET }}
-          FAD_PLATFORM: ${{ inputs.platform || 'both' }}
+          FAD_DRY_RUN: ${{ env.DRY_RUN }}
+          FAD_OFFLINE: ${{ steps.google.outcome != 'success' }}
+          FAD_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
         run: node scripts/fad-target.mjs
 
+      - name: Stop unless everything is ready
+        id: verdict
+        env:
+          GOOGLE: ${{ steps.google.outcome }}
+        run: |
+          if [ "$GOOGLE" = failure ]; then
+            printf 'android\tGoogle の認証\nios\tGoogle の認証\n' >> "$DELIVER_MISSING"
+          fi
+          for os in android ios; do
+            ready=true
+            if grep -q "^$os"$'\t' "$DELIVER_MISSING"; then ready=false; fi
+            echo "${os}_ready=$ready" >> "$GITHUB_OUTPUT"
+          done
+          if [ "$GOOGLE" = skipped ]; then
+            echo "- PR なので、Google の認証と Firebase のアプリ・グループは確かめていない" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ ! -s "$DELIVER_MISSING" ]; then
+            echo "- 前提: そろっている" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          level=error
+          [ "$DRY_RUN" != true ] || level=warning
+          while IFS=$'\t' read -r os what; do
+            echo "::$level::足りない（${os}）: ${what}"
+            echo "- 足りない（${os}）: ${what}" >> "$GITHUB_STEP_SUMMARY"
+          done < "$DELIVER_MISSING"
+          # 何も配らない実行では、そろっている側のビルドと署名だけを確かめる
+          [ "$DRY_RUN" = true ]
+
   android:
-    name: Android
+    name: Android を作る
     needs: preflight
-    if: inputs.platform != 'ios'
+    if: inputs.platform != 'ios' && needs.preflight.outputs.current == 'true' && needs.preflight.outputs.android_ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    concurrency:
-      group: ${{ github.workflow }}-android-${{ github.event_name == 'push' && 'push' || github.run_id }}
-      # 送信の途中で殺すと配布先に中途半端な状態が残るので殺さない
-      cancel-in-progress: false
     env:
       EXPECTED_ID: ${{ needs.preflight.outputs.android_id }}
       APK: android/app/build/outputs/apk/release/app-release.apk
@@ -188,29 +303,17 @@ jobs:
           [ -f "$APK" ] || { echo "APK が無い: $APK"; exit 1; }
           APKSIGNERS=("$ANDROID_HOME"/build-tools/*/apksigner)
           [ -x "${APKSIGNERS[-1]}" ] || { echo "apksigner が無い"; exit 1; }
-          "${APKSIGNERS[-1]}" verify --print-certs "$APK" | head -5
-
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
-        with:
-          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
-          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
-
-      - name: Distribute to Firebase App Distribution
-        env:
-          FAD_APP: ${{ needs.preflight.outputs.android_app }}
-          FAD_GROUP: ${{ needs.preflight.outputs.android_group }}
-        run: |
-          npx -y firebase-tools@14.16.0 appdistribution:distribute "$APK" \
-            --app "$FAD_APP" \
-            --groups "$FAD_GROUP" \
-            --release-notes "$RELEASE_NOTES"
-          echo "- Firebase App Distribution: 配布した（\`$EXPECTED_ID\` → \`$FAD_GROUP\`）" >> "$GITHUB_STEP_SUMMARY"
+          CERTS=$("${APKSIGNERS[-1]}" verify --print-certs "$APK")
+          if grep -q 'CN=Android Debug' <<< "$CERTS"; then echo "APK が debug の鍵で署名されている"; exit 1; fi
+          echo "- Android: \`$EXPECTED_ID\` の APK を作り、署名を確かめた" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.DRY_RUN != 'true'
         with:
           name: equus-android${{ env.TARGET == 'stg' && '-stg' || '' }}-release.apk
           path: ${{ env.APK }}
           retention-days: 14
+          overwrite: true
 
       # APK の後に同じ作業場所で作る。JS の束と arm64 の成果は使い回され、残りの ABI だけが増える
       - name: Build release AAB (all ABIs)
@@ -223,42 +326,31 @@ jobs:
 
       # Play は最初の1本だけ API から受け取らない。その1本は人がここから落として Console で上げる
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.TO_STORES == 'true'
+        if: env.DRY_RUN != 'true' && env.TO_STORES == 'true'
         with:
           name: equus-android-release.aab
           path: android/app/build/outputs/bundle/release/app-release.aab
           retention-days: 14
-
-      - uses: ruby/setup-ruby@e81a8fa391b11a595c1b7ed84177cc0fe02faf83 # v1.328.0
-        if: env.TO_STORES == 'true'
-        with:
-          ruby-version: '3.3'
-          bundler-cache: true
-
-      - name: Send AAB to Google Play (internal track)
-        if: env.TO_STORES == 'true'
-        env:
-          # Play Console にアプリができるまでは空。draft にすると下書きで送り、
-          # Play の初期設定が終わったら completed にすると内部テスターへそのまま届く
-          PLAY_RELEASE_STATUS: ${{ vars.PLAY_RELEASE_STATUS }}
-        run: |
-          if [ -z "$PLAY_RELEASE_STATUS" ]; then
-            echo "::warning::変数 PLAY_RELEASE_STATUS が空なので Google Play へは送っていない（用意の仕方は doc/store/README.md）"
-            echo "- Google Play: 送っていない（Play Console の用意がまだ）" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          bundle exec fastlane android play_internal "status:$PLAY_RELEASE_STATUS"
-          echo "- Google Play: 内部テストへ送った（\`$PLAY_RELEASE_STATUS\`）" >> "$GITHUB_STEP_SUMMARY"
+          overwrite: true
 
   ios:
-    name: iOS
-    needs: preflight
-    if: inputs.platform != 'android'
+    name: iOS を作って配る
+    needs: [preflight, android]
+    # Android のビルドが落ちた時は、iOS も配らない
+    if: >-
+      !cancelled() && inputs.platform != 'android' && needs.preflight.result == 'success' &&
+      needs.preflight.outputs.current == 'true' && needs.preflight.outputs.ios_ready == 'true' &&
+      (needs.android.result == 'success' || inputs.platform == 'ios')
     runs-on: macos-latest
     timeout-minutes: 60
-    concurrency:
-      group: ${{ github.workflow }}-ios-${{ github.event_name == 'push' && 'push' || github.run_id }}
-      cancel-in-progress: false
+    permissions:
+      contents: read
+      # 追い越されていないかを見るため
+      actions: read
+      # Google に身分証を見せるため
+      id-token: write
+    outputs:
+      delivered: ${{ steps.current.outputs.current }}
     env:
       EXPECTED_ID: ${{ needs.preflight.outputs.ios_id }}
     steps:
@@ -335,28 +427,163 @@ jobs:
             "appstore:$TO_STORES" \
             "provision:$PROVISION"
 
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+      # IPA を job の外に出さない
+      - name: Verify IPA signature
+        run: |
+          DIR=$(mktemp -d)
+          unzip -q build/ios/equus-anatomy.ipa -d "$DIR"
+          APP=$(find "$DIR/Payload" -maxdepth 1 -name '*.app' | head -1)
+          [ -n "$APP" ] || { echo "IPA の中にアプリが無い"; exit 1; }
+          codesign --verify --deep --strict "$APP"
+          ACTUAL=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
+          rm -rf "$DIR"
+          [ "$ACTUAL" = "$EXPECTED_ID" ] || { echo "IPA の bundle id=$ACTUAL が期待値 $EXPECTED_ID と不一致"; exit 1; }
+          echo "- iOS: \`$EXPECTED_ID\` の IPA を作り、署名を確かめた" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stop if a newer delivery exists
+        id: current
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/deliver-current.sh
+
+      - id: google
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
           service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+          token_format: access_token
+
+      - name: Reuse the release of the same commit
+        id: release
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
+        env:
+          FAD_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          FAD_APP: ${{ needs.preflight.outputs.ios_app }}
+          FAD_GROUP: ${{ needs.preflight.outputs.ios_group }}
+        run: node scripts/fad-release.mjs "$FAD_APP" "$FAD_GROUP" "$DELIVERY_KEY"
 
       - name: Distribute to Firebase App Distribution
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && steps.release.outputs.reused == 'false'
         env:
           FAD_APP: ${{ needs.preflight.outputs.ios_app }}
           FAD_GROUP: ${{ needs.preflight.outputs.ios_group }}
         run: |
+          set -euo pipefail
+          # ログの URL を伏せる
           npx -y firebase-tools@14.16.0 appdistribution:distribute build/ios/equus-anatomy.ipa \
             --app "$FAD_APP" \
             --groups "$FAD_GROUP" \
-            --release-notes "$RELEASE_NOTES"
+            --release-notes "$(printf '%s\n\ncommit: %s' "$RELEASE_NOTES" "$DELIVERY_KEY")" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
           echo "- Firebase App Distribution: 配布した（\`$EXPECTED_ID\` → \`$FAD_GROUP\`）" >> "$GITHUB_STEP_SUMMARY"
 
-      # IPA を job の外に出さない
-
       - name: Send to TestFlight (internal testers)
-        if: env.TO_STORES == 'true' && hashFiles('build/ios/equus-anatomy-appstore.ipa') != ''
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && env.TO_STORES == 'true' && hashFiles('build/ios/equus-anatomy-appstore.ipa') != ''
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: bundle exec fastlane ios testflight_internal
+
+  android-deliver:
+    name: Android を配る
+    needs: [preflight, android, ios]
+    # iOS を配り終えた時だけ配る。iOS が追い越されて配らなかった時は、Android も配らない
+    if: >-
+      !cancelled() && needs.preflight.outputs.dry_run != 'true' && needs.android.result == 'success' &&
+      (needs.ios.outputs.delivered == 'true' && needs.ios.result == 'success' || inputs.platform == 'android')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # 追い越されていないかを見るため
+      actions: read
+      # Google に身分証を見せるため
+      id-token: write
+    env:
+      EXPECTED_ID: ${{ needs.preflight.outputs.android_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      # iOS を配った直後に新しいマージが来ても、片方だけで終えない。見直すのは、間が空く再実行と Android だけの時
+      - name: Stop if a newer delivery exists
+        id: newer
+        if: github.run_attempt > 1 || inputs.platform == 'android'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/deliver-current.sh
+
+      - name: Decide whether to send
+        id: current
+        env:
+          NEWER_CHECK: ${{ steps.newer.outputs.current }}
+        run: echo "current=${NEWER_CHECK:-true}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
+        with:
+          name: equus-android${{ env.TARGET == 'stg' && '-stg' || '' }}-release.apk
+          path: dist
+
+      - id: google
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+          token_format: access_token
+
+      - name: Reuse the release of the same commit
+        id: release
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
+        env:
+          FAD_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          FAD_APP: ${{ needs.preflight.outputs.android_app }}
+          FAD_GROUP: ${{ needs.preflight.outputs.android_group }}
+        run: node scripts/fad-release.mjs "$FAD_APP" "$FAD_GROUP" "$DELIVERY_KEY"
+
+      - name: Distribute to Firebase App Distribution
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && steps.release.outputs.reused == 'false'
+        env:
+          FAD_APP: ${{ needs.preflight.outputs.android_app }}
+          FAD_GROUP: ${{ needs.preflight.outputs.android_group }}
+        run: |
+          set -euo pipefail
+          # ログの URL を伏せる
+          npx -y firebase-tools@14.16.0 appdistribution:distribute dist/app-release.apk \
+            --app "$FAD_APP" \
+            --groups "$FAD_GROUP" \
+            --release-notes "$(printf '%s\n\ncommit: %s' "$RELEASE_NOTES" "$DELIVERY_KEY")" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
+          echo "- Firebase App Distribution: 配布した（\`$EXPECTED_ID\` → \`$FAD_GROUP\`）" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && env.TO_STORES == 'true'
+        with:
+          name: equus-android-release.aab
+          path: dist
+
+      - uses: ruby/setup-ruby@e81a8fa391b11a595c1b7ed84177cc0fe02faf83 # v1.328.0
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && env.TO_STORES == 'true'
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
+      - name: Send AAB to Google Play (internal track)
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && env.TO_STORES == 'true'
+        env:
+          # Play Console にアプリができるまでは空。draft にすると下書きで送り、
+          # Play の初期設定が終わったら completed にすると内部テスターへそのまま届く
+          PLAY_RELEASE_STATUS: ${{ vars.PLAY_RELEASE_STATUS }}
+        run: |
+          if [ -z "$PLAY_RELEASE_STATUS" ]; then
+            echo "::warning::変数 PLAY_RELEASE_STATUS が空なので Google Play へは送っていない（用意の仕方は doc/store/README.md）"
+            echo "- Google Play: 送っていない（Play Console の用意がまだ）" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          bundle exec fastlane android play_internal "status:$PLAY_RELEASE_STATUS" "aab:$PWD/dist/app-release.aab"
+          echo "- Google Play: 内部テストへ送った（\`$PLAY_RELEASE_STATUS\`）" >> "$GITHUB_STEP_SUMMARY"

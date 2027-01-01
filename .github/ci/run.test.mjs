@@ -167,19 +167,187 @@ function pathsOf(step, text) {
   }
   return values.map(x => x.replace(/^['"]|['"]$/g, '').replace(/\$\{\{\s*env\.(\w+)\s*\}\}/g, (ref, key) => text.match(new RegExp(`^\\s*${key}:\\s*(.+)$`, 'm'))?.[1] ?? ref));
 }
-const keptInJob = /\.ipa\b|\.xcarchive|env\.\w*ipa|device-sync(?!\/devices\.hmac)|(^|\/)build\/ios|^(\.\/)?(build)?\/?(\*.*)?$|^\.\/?$|github\.workspace\s*\}\}\/?(build\/?)?(\*.*)?$/i;
+// コメントを落とす。コメントの中の言葉では、合格にも不合格にもしない
+const withoutComments = text => text.split('\n').map(line => line.replace(/(^|\s)#.*$/, '$1').trimEnd()).join('\n');
+function jobsOf(text) {
+  const jobs = [];
+  for (const line of text.slice(text.search(/^jobs:/m)).split('\n').slice(1)) {
+    const name = line.match(/^  ["']?([\w-]+)["']?:/)?.[1];
+    if (name) jobs.push({ name, text: '' });
+    else if (jobs.length) jobs.at(-1).text += `${line}\n`;
+  }
+  return jobs;
+}
+const makesIpa = job => /fastlane\s+ios\s|\.ipa\b|xcarchive|exportArchive/.test(job);
+// IPA を作る job に置いてよい action。ファイルを外へ出せる物は入れない
+const ipaJobActions = ['actions/checkout', 'pnpm/action-setup', 'actions/setup-node', 'ruby/setup-ruby', 'google-github-actions/auth'];
+// IPA かその置き場に触ってよい行。ここに無い触り方（写す・固める・変数に入れる）は落とす
+const ipaLines = [
+  'unzip -q build/ios/equus-anatomy.ipa -d "$DIR"',
+  'npx -y firebase-tools@14.16.0 appdistribution:distribute build/ios/equus-anatomy.ipa \\',
+  "if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && env.TO_STORES == 'true' && hashFiles('build/ios/equus-anatomy-appstore.ipa') != ''",
+];
+const sendsFile = /\bgh\s+(release|gist|api)\b|\b(curl|wget|aws|gsutil|gcloud|rclone|scp|sftp|rsync|wrangler|tar|zip|ditto|base64)\b|\bgit\s+(push|add)\b|ACTIONS_RUNTIME/;
+// どの job でも、外に残してよい path はこれだけ
+const keptPaths = [
+  'playwright-report', 'test-results',
+  'android/app/build/outputs/apk/release/app-release.apk', 'android/app/build/outputs/bundle/release/app-release.aab',
+  '.device-sync/devices.hmac',
+  'maestro-results.xml', 'maestro-results-ios.xml', '~/.maestro/tests',
+  '${{ runner.temp }}/result/${{ matrix.target.sha }}',
+  'r2g/flutter/build/web/**', 'r2g/kmp/composeApp/build/reports/tests/testDebugUnitTest/**',
+  'r2g/kmp/composeApp/build/outputs/apk/debug/composeApp-debug.apk', 'r2g/kmp/composeApp/build/dist/wasmJs/productionExecutable/**',
+];
+const masked = /2>&1 \| sed -E 's#https\?:\/\/\[\^\[:space:\]\]\+#<url 省略>#g'$/;
 
-test('IPA never leaves the job through artifacts or caches', () => {
-  const dir = path.join(source, '.github/workflows');
-  let uploads = 0;
-  for (const file of readdirSync(dir).filter(x => /\.ya?ml$/.test(x))) {
-    const text = readFileSync(path.join(dir, file), 'utf8');
-    uploads += stepsUsing(text, /uses:\s*actions\/upload-artifact@/).length;
-    for (const step of stepsUsing(text, /uses:\s*actions\/(upload-artifact|cache(\/\w+)?)@/)) {
-      for (const value of pathsOf(step, text)) assert.doesNotMatch(value, keptInJob, file);
+/** 決まりに合わない所を全部返す。空なら合格 */
+function deliveryProblems(raw) {
+  const text = withoutComments(raw), problems = [];
+  for (const { name, text: job } of jobsOf(text)) {
+    if (makesIpa(job)) {
+      for (const line of job.split('\n').map(x => x.trim())) {
+        if (/["']?\buses\b["']?\s*:/.test(line)) {
+          const action = line.match(/^(?:- )?uses: ([\w.-]+\/[\w./-]+)@[\w.]+$/)?.[1];
+          if (!ipaJobActions.includes(action)) problems.push(`${name}: 許していない action: ${line}`);
+        }
+        if (/\.ipa\b|xcarchive|build\/ios/i.test(line) && !ipaLines.includes(line)) problems.push(`${name}: 許していない IPA の触り方: ${line}`);
+        if (sendsFile.test(line)) problems.push(`${name}: 外へ出せるコマンド: ${line}`);
+      }
+    }
+    for (const step of stepsUsing(job, /uses["']?\s*:\s*["']?actions\/(upload-artifact|cache(\/\w+)?)@/)) {
+      if (!/^\s*path:/m.test(step)) { problems.push(`${name}: path を読めない`); continue; }
+      for (const value of pathsOf(step, text)) if (!keptPaths.includes(value)) problems.push(`${name}: 許していない path: ${value}`);
+    }
+    for (const step of job.split(/^ {6}- /m).filter(x => x.includes('appdistribution:distribute'))) {
+      const commands = step.replace(/\\\n\s*/g, ' ').split('\n').map(x => x.trim());
+      const at = commands.findIndex(x => x.includes('appdistribution:distribute'));
+      if (!commands.slice(0, at).some(x => /^set -(euo|eo|o) pipefail$/.test(x))) problems.push(`${name}: 配布の失敗を拾えない（pipefail が無い）`);
+      if (commands.some(x => x.includes('appdistribution:distribute') && !masked.test(x))) problems.push(`${name}: 配布のログの URL を伏せていない`);
     }
   }
-  assert.ok(uploads > 0);
-  for (const value of ['build/ios/app.ipa', 'build/ios', 'build', 'build/**', '**/*.ipa', '.', '${{ env.IPA }}', '.device-sync/fad_devices.txt', '.device-sync']) assert.match(value, keptInJob);
-  for (const value of ['android/app/build/outputs/apk/release/app-release.apk', 'r2g/flutter/build/web/**', '.device-sync/devices.hmac']) assert.doesNotMatch(value, keptInJob);
+  return problems;
+}
+const workflows = path.join(source, '.github/workflows');
+const readWorkflow = file => readFileSync(path.join(workflows, file), 'utf8');
+
+test('IPA stays in its job and distribution logs are masked in every workflow', () => {
+  const files = readdirSync(workflows).filter(x => /\.ya?ml$/.test(x));
+  for (const file of files) assert.deepEqual(deliveryProblems(readWorkflow(file)), [], file);
+  // 見分けが外れて、何も見ずに通るのを防ぐ
+  assert.deepEqual(files.flatMap(file => jobsOf(withoutComments(readWorkflow(file))).filter(x => makesIpa(x.text)).map(x => `${file}:${x.name}`)).sort(),
+    ['deliver.yml:ios', 'ios-testflight.yml:ios', 'store-build.yml:ios']);
+});
+
+test('every known way to take the IPA out of its job is rejected', () => {
+  const deliver = readWorkflow('deliver.yml'), anchor = '      - name: Verify IPA signature\n';
+  assert.equal(deliver.split(anchor).length, 2);
+  const upload = value => `      - uses: actions/upload-artifact@v7\n        with:\n          name: x\n          path: ${value}\n`;
+  const ways = {
+    'path in a variable': `${upload('${{ env.OUT }}')}        env:\n          OUT: build/ios/equus-anatomy.ipa\n`,
+    glob: upload("'**/*.ip?'"),
+    zip: `      - run: zip -r out.zip build\n${upload('out.zip')}`,
+    'runner.temp': `      - run: cp -R build "$RUNNER_TEMP/out"\n${upload('${{ runner.temp }}/out')}`,
+    'quoted uses': upload('dist').replace('actions/upload-artifact@v7', '"actions/upload-artifact@v7"'),
+    'upload-pages-artifact': '      - uses: actions/upload-pages-artifact@v3\n        with:\n          path: dist\n',
+    'softprops release': '      - uses: softprops/action-gh-release@v2\n        with:\n          files: dist/*\n',
+    'gh release upload': '      - run: gh release upload v1 dist/*\n',
+    'flow mapping': '      - { uses: actions/upload-artifact@v7, with: { name: x, path: dist } }\n',
+    'quoted key': upload('dist').replace('uses:', '"uses":'),
+    'local action': '      - uses: ./.github/actions/keep\n',
+    cache: '      - uses: actions/cache/save@v4\n        with:\n          path: dist\n          key: x\n',
+    curl: '      - run: curl -T dist/app https://example.com\n',
+    copy: '      - run: cp build/ios/equus-anatomy.ipa dist/app\n',
+  };
+  for (const [name, step] of Object.entries(ways)) {
+    assert.notDeepEqual(deliveryProblems(deliver.replace(anchor, () => step + anchor)), [], name);
+  }
+  // IPA を作らない job でも、許した path のほかは残せない
+  const android = '      - name: Verify APK signature\n';
+  assert.equal(deliver.split(android).length, 2);
+  for (const value of ['build/ios', '.', '**/*.ipa', '.device-sync', '${{ env.NOWHERE }}']) {
+    assert.notDeepEqual(deliveryProblems(deliver.replace(android, () => upload(value) + android)), [], value);
+  }
+});
+
+test('an unmasked or failure-hiding distribution is rejected', () => {
+  const mask = " 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'";
+  for (const file of ['deliver.yml', 'fad-external.yml', 'r2-flutter-build.yml']) {
+    const text = readWorkflow(file), count = text.split(mask).length - 1;
+    assert.equal(count, text.match(/appdistribution:distribute/g).length, file);
+    for (let n = 0; n < count; n++) {
+      let seen = 0;
+      const replaceNth = by => { seen = 0; return text.replaceAll(mask, () => (seen++ === n ? by : mask)); };
+      for (const by of ['', mask.replace(' 2>&1', ''), ` 2>&1 | tee log${mask.replace(' 2>&1', '')} | cat log`, ` #${mask}`]) {
+        assert.notDeepEqual(deliveryProblems(replaceNth(by)), [], `${file} #${n}: ${by}`);
+      }
+    }
+    assert.notDeepEqual(deliveryProblems(text.replace(/set -(euo|o) pipefail/g, 'set -e')), [], file);
+  }
+});
+
+test('deliver sends nothing on a dry run or when a newer delivery exists', () => {
+  const text = withoutComments(readWorkflow('deliver.yml'));
+  const sends = text.split(/^ {6}- /m).filter(x => /appdistribution:distribute|fad-release\.mjs|testflight_internal|play_internal/.test(x));
+  assert.equal(sends.length, 6);
+  for (const step of sends) {
+    const condition = step.match(/^ {8}if: (.*)$/m)?.[1] ?? '';
+    assert.ok(condition.startsWith("env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'"), step);
+    assert.doesNotMatch(condition, /\|\|/);
+  }
+  for (const step of stepsUsing(text, /uses:\s*actions\/upload-artifact@/)) assert.match(step, /if: env\.DRY_RUN != 'true'/);
+  // PR の実行は必ず dry run。ストアへは、人が prod と stores を選んだ時だけ
+  assert.match(text, /^  DRY_RUN: \$\{\{ github\.event_name == 'pull_request' \|\| inputs\.dry_run == true \}\}$/m);
+  assert.match(text, /^  TO_STORES: \$\{\{ inputs\.target == 'prod' && inputs\.stores == true \}\}$/m);
+  assert.match(text, /^  TARGET: \$\{\{ inputs\.target \|\| 'prod' \}\}$/m);
+});
+
+// 偽の gh・git を置いて、配布の前の確かめを実際に動かす
+function runScript(t, script, { env = {}, gh = 'exit 1', git = 'exit 1' }) {
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'equus-deliver-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\n${gh}\n`, { mode: 0o755 });
+  writeFileSync(path.join(dir, 'git'), `#!/bin/sh\n${git}\n`, { mode: 0o755 });
+  for (const name of ['output', 'summary', 'missing']) writeFileSync(path.join(dir, name), '');
+  const result = spawnSync('bash', [path.join(source, script)], {
+    cwd: source, encoding: 'utf8',
+    env: { PATH: `${dir}:${path.dirname(process.execPath)}:${process.env.PATH}`, HOME: dir, GITHUB_OUTPUT: path.join(dir, 'output'), GITHUB_STEP_SUMMARY: path.join(dir, 'summary'), DELIVER_MISSING: path.join(dir, 'missing'), ...env },
+  });
+  return { ...result, output: readFileSync(path.join(dir, 'output'), 'utf8'), missing: readFileSync(path.join(dir, 'missing'), 'utf8') };
+}
+
+test('a delivery stops when a newer push run exists, also on a rerun', t => {
+  const run = (newest, number, ref = 'refs/heads/main') => runScript(t, 'scripts/deliver-current.sh', {
+    gh: `echo '${newest}'`, env: { GITHUB_REF: ref, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: String(number) },
+  });
+  assert.equal(run(12, 12).output, 'current=true\n');
+  assert.equal(run(11, 12).output, 'current=true\n');
+  assert.equal(run(13, 12).output, 'current=false\n');
+  assert.equal(run(13, 12, 'refs/pull/1/merge').output, 'current=true\n');
+  // 一覧を読めない時は、配ってよい事にしない
+  const broken = run('', 12);
+  assert.notEqual(broken.status, 0);
+  assert.equal(broken.output, '');
+});
+
+test('the signing check names everything missing on both platforms', t => {
+  const names = ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD', 'ASC_KEY_ID', 'ASC_ISSUER_ID', 'ASC_KEY_P8', 'MATCH_PASSWORD', 'MATCH_SSH_KEY'];
+  const all = Object.fromEntries(names.map(x => [`HAS_${x}`, 'true']));
+  const repo = files => `[ "$1" = clone ] && exit 0\nprintf '%s\\n' ${files.map(x => `'${x}'`).join(' ')}`;
+  const cert = 'certs/distribution/X.p12', profile = 'profiles/adhoc/AdHoc_com.equusanatomy.app.mobileprovision';
+  const check = (git, env = {}) => {
+    const r = runScript(t, 'scripts/deliver-signing-check.sh', { git, env: { FAD_PLATFORM: 'both', TARGET: 'prod', MATCH_GIT_URL: 'x', ...all, ...env } });
+    assert.equal(r.status, 0, r.stderr);
+    return r.missing;
+  };
+  assert.equal(check(repo([cert, profile])), '');
+  assert.match(check(repo([cert])), /^ios\t.*com\.equusanatomy\.app の AdHoc の profile\n$/);
+  assert.match(check(repo([cert, profile]), { TARGET: 'stg' }), /com\.equusanatomy\.app\.stg の AdHoc/);
+  assert.equal(check(repo([cert]), { ALLOW_NEW_PROFILE: 'true' }), '');
+  assert.match(check(repo([profile])), /配布用の証明書/);
+  assert.match(check('exit 1'), /証明書リポジトリを読む権限/);
+  assert.equal(check('exit 1', { FAD_PLATFORM: 'android' }), '');
+  const both = check(repo([cert]), { HAS_ANDROID_KEY_ALIAS: 'false', HAS_ASC_KEY_ID: 'false' });
+  assert.match(both, /^android\t.*ANDROID_KEY_ALIAS$/m);
+  assert.match(both, /^ios\t.*ASC_KEY_ID$/m);
+  assert.match(both, /^ios\t.*profile$/m);
 });
