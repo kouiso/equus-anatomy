@@ -6,12 +6,12 @@ issue #240。EQUUS の検証用配布。本番とは別のアプリ（`.stg` サ
 
 | | 本番 (prod) | 検証 (stg) |
 |---|---|---|
-| Android package / iOS bundle id | `jp.co.ritmo.equusanatomy` | `jp.co.ritmo.equusanatomy.stg` |
+| Android package / iOS bundle id | `com.equusanatomy.app` | `com.equusanatomy.app.stg` |
 | 表示名 | EQUUS 馬体解剖 | EQUUS 馬体解剖 (STG) |
 | Firebase プロジェクト | `equus-anatomy`（番号 `318538396032`。両環境とも同じ） | 同じ |
 | FAD アプリ | `FIREBASE_ANDROID_APP_ID` / `FIREBASE_IOS_APP_ID`（secrets） | `FIREBASE_ANDROID_APP_ID_STG` / `FIREBASE_IOS_APP_ID_STG`（secrets） |
 | FAD テスターグループ | `equus-testers-android` / `equus-testers-ios` | `stg-testers`（iOS・Android 共通） |
-| iOS 署名 | match adhoc `jp.co.ritmo.equusanatomy` | match adhoc `jp.co.ritmo.equusanatomy.stg`（同じ証明書・同じ登録端末群） |
+| iOS 署名 | match adhoc `com.equusanatomy.app` | match adhoc `com.equusanatomy.app.stg`（同じ証明書・同じ登録端末群） |
 
 仕組み:
 

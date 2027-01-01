@@ -1,4 +1,4 @@
-appId: jp.co.ritmo.equusanatomy
+appId: com.equusanatomy.app
 name: 端末 BACK — 部位 → 場所の順に選択を一段ずつ解除し、アプリは閉じない
 ---
 # 端末の言語が英語だと以降の日本語アサートが全部落ちるので、先に日本語へ揃える。
