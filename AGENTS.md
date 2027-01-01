@@ -43,6 +43,13 @@ node scripts/check-agent-entrypoints.mjs   # 本ファイルと各 AI の入口�
 - Gemini CLI の `context.fileName` に `AGENTS.md` を入れる（公式: https://geminicli.com/docs/cli/gemini-md/ 、2026-10-22 確認）
 - 各 AI の hooks・サブエージェント・権限・MCP は共通化しない。配布もしない
 
+## 共通 skill の読み替え
+
+- レビューの手順: `.agents/skills/review-pr/SKILL.md`
+- 手元の検査: `node .github/ci/run.mjs verify-full`
+- PR の base: `main`
+- `self-review` と `pr-self-comment` は、社内の共通の手順の写し。ここでは直さない
+
 ## GitHub Project での作業管理
 
 - この repo のボードの設定は `.github/scrum-board.yml` にある
