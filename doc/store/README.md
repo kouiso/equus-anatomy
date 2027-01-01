@@ -46,6 +46,14 @@ FAD と Google Play へは、GitHub が job ごとに出す短い身分証で入
 
 - 使えるのは、登録したリポジトリの `main` で動く job だけ。フォークや PR からは入れない。stg を feature ブランチから配る時は、そのブランチを一時的に足す
 - 権限は、Firebase App Distribution の管理・Firebase の閲覧と、Play Console の「テストトラックへのリリース」だけ。本番リリースの権限は付けない
+- Firebase の権限は、下のプロジェクトにそれぞれ付ける
+
+| Firebase のプロジェクト | 使うワークフロー |
+|---|---|
+| `equus-anatomy`（番号 `318538396032`） | `deliver.yml`・`ios-device-sync.yml` |
+| `r2-gallery-c0ca` | `r2-flutter-build.yml` |
+| 番号 `452308374396`・`380147062326` | `fad-testers-watch.yml`（テスター一覧と表示名を読む） |
+| `firebase_app_id` の入力で指すプロジェクト | `fad-external.yml` |
 
 ### store-build.yml の入力
 

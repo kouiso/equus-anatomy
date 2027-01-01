@@ -48,9 +48,11 @@ stg 初回（iOS）は `target=stg` + `provision_ios=true` で `.stg` の adhoc 
 
 `.stg` の adhoc profile は本番と同じ Apple 登録端末群を使う。本番テスターの端末は追加手続きなしで stg も入る。
 
-stg にしか居ないテスターの端末を足す時:
+`ios-device-sync.yml` は Firebase のプロジェクト単位で端末の UDID を読むので、stg にしか居ないテスターの端末も登録する。新しい端末があれば stg の iOS を配り直す（毎日の定期実行か、`rebuild` を付けた手動実行）。
 
-1. `ios-device-sync.yml` は本番アプリの UDID しか拾わん。stg の端末は手で登録する:
+定期実行を待たずに手で足す時:
+
+1. 端末を登録する:
 
    ```bash
    # 先に gcloud auth application-default login で Firebase に入っておく
@@ -75,7 +77,7 @@ Firebase へは鍵なしで入る（`doc/store/README.md` の「Google の認証
 - **別 FAD アプリ（`.stg`）にした**: 同一アプリの別グループだと「本番と同じアプリ id の別ビルド」になり端末で見分けがつかん。バリアント分離でホーム画面に2つ並ぶ。2026-10 の develop 運用でも同じ形で実配布できた（iOS 2026-10-11 run 成功）
 - **stg グループは `stg-testers` 共通**: 2026-10 に作った既存グループで、当面の名簿は内部のみ。prod は OS 別（#232: 共通だと使わん OS の通知が届く）だが、stg の人数が増えたら `stg-testers-android` / `stg-testers-ios` を作って同じ形に割る
 - **prod は main 限定**: 未マージのコードを本番テスターへ出せないようにする。stg は検証用途なので feature ブランチからの試し配布を許す
-- **device-sync は本番のみ**: stg の名簿は小さく、端末も本番登録済みのものが主。自動化が要るほど増えたら `ios-device-sync.yml` に target 入力を足す
+- **device-sync の配り直し先は stg**: 新しい ID の本番をまだ配っていないので、無人の実行から本番のテスターへは出さない。本番へは人が `deliver.yml` を `target=prod` + `provision_ios=true` で流す
 
 ## 残件（局長待ち）
 

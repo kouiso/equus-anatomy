@@ -364,7 +364,7 @@ jobs:
             -f provision_ios=true \
             -f release_notes="device sync ($(date +%Y-%m-%d))"
           echo "deliver.yml (ios, stg, provision_ios=true) を起動した"
-          echo "- 新しい端末を登録し、stg を配り直した。本番のテスターへ届けるには、deliver.yml を target=prod・provision_ios で流す" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 新しい端末を登録し、stg の再配布を起動した。本番のテスターへ届けるには、deliver.yml を target=prod・provision_ios で流す" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save device set cache
         # WHY: 明示 if は既定の success() チェックを上書きするので success() を
