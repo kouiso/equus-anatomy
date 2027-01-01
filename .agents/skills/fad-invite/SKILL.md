@@ -25,8 +25,9 @@ description: Use before adding, removing, or changing any tester in Firebase App
   コマンドの `--app` にこれを渡さない。app id は `scripts/fad-app.mjs` が Firebase に聞いて引く。
 - 2026-12 に ID を `jp.co.ritmo.equusanatomy` から変えた。Firebase には古い ID のアプリも残っている。新しく人を入れるのは表の ID の方だけ。
 - `r2-flutter-build.yml` uploads a second, unrelated app (R2 Gallery, Android, Firebase
-  project `r2-gallery-c0ca`) with `--testers kouiso@ritmo.co.jp` only.
-  `fad-external.yml` is also fixed to kouiso. Never mix these apps with EQUUS.
+  project `r2-gallery-c0ca`) to kouiso only.
+  The address is not written in this public repo: `scripts/fad-owner.mjs` picks it from the project's testers by hash.
+  `fad-external.yml` works the same way. Never mix these apps with EQUUS.
 - `fad-testers-watch.yml` reports testers outside its allow list. Read it before adding anyone, and do not
   make it fail.
 - グループ名は `scripts/fad-target.mjs` の `GROUPS` から取る。人を足す前に、FAD 本体でグループが実在するかを確かめる。

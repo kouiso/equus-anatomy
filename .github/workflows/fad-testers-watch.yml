@@ -28,7 +28,8 @@ env:
   GOOGLE_DELIVERY_ACCOUNT: app-delivery@equus-anatomy.iam.gserviceaccount.com
   # 452308374396 = calendar-alarm、380147062326 = r2-gallery
   FAD_PROJECTS: "452308374396 380147062326"
-  ALLOWED_TESTERS: "kouiso@ritmo.co.jp"
+  # 居てよいのは持ち主だけ。小文字のアドレスの sha256 で持つ（scripts/fad-owner.mjs と同じ値）
+  ALLOWED_SHA256: "a0b21ea3a8b178b252e57ae5ddfdd978211fba7d4ff439b6b4dbbffb55c61be4"
   # FAD の招待メールに出るプロジェクト表示名へ、個人名や内部コードが残っていないかも見る
   DISPLAY_NAME_DENY: "kouiso c0ca"
 
@@ -69,15 +70,16 @@ jobs:
               [ -z "$token" ] && break
             done
             # name は projects/<n>/testers/<email>。許可リスト外のものを sha256 先頭 12 桁で数える
-            result="$(ALLOWED="$ALLOWED_TESTERS" python3 -c '
+            result="$(ALLOWED="$ALLOWED_SHA256" python3 -c '
           import hashlib, json, os, sys
-          allowed = {a.strip().lower() for a in os.environ["ALLOWED"].split() if a.strip()}
+          allowed = set(os.environ["ALLOWED"].split())
           total, bad = 0, []
           for line in open("testers.jsonl"):
               total += 1
               email = json.loads(line)["name"].rsplit("/", 1)[-1].lower()
-              if email not in allowed:
-                  bad.append(hashlib.sha256(email.encode()).hexdigest()[:12])
+              digest = hashlib.sha256(email.encode()).hexdigest()
+              if digest not in allowed:
+                  bad.append(digest[:12])
           print(total, len(bad), " ".join(sorted(bad)))
           ')"
             read -r total nbad hashes <<<"$result"

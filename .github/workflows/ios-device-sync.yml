@@ -52,6 +52,10 @@ jobs:
       # Google に身分証を見せるため
       id-token: write
     steps:
+      - name: Hide the address from the public log
+        # 手で渡された値はそのままログに出る。env に載せる前に伏せる
+        run: echo "::add-mask::$(jq -r '.inputs.tester_email' "$GITHUB_EVENT_PATH")"
+
       - name: Validate tester_email
         env:
           TESTER_EMAIL: ${{ inputs.tester_email }}
