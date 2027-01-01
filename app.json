@@ -11,12 +11,12 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "jp.co.ritmo.equusanatomy",
+      "bundleIdentifier": "com.equusanatomy.app",
       "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
     },
     "android": {
       "predictiveBackGestureEnabled": false,
-      "package": "jp.co.ritmo.equusanatomy",
+      "package": "com.equusanatomy.app",
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/adaptive-icon.png",

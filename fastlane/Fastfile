@@ -1,4 +1,4 @@
-APP_IDENTIFIER = "jp.co.ritmo.equusanatomy"
+APP_IDENTIFIER = "com.equusanatomy.app"
 TEAM_ID = "ZZ4FA7NLUY"
 MATCH_GIT_URL = "git@github.com:ritmo-inc/apple-certificate.git"
 MATCH_GIT_BRANCH = "master"
@@ -67,7 +67,7 @@ platform :ios do
       is_key_content_base64: false,
     )
 
-    # stg:true で jp.co.ritmo.equusanatomy.stg の adhoc profile を使う。
+    # stg:true で com.equusanatomy.app.stg の adhoc profile を使う。
     # .stg のみを match に渡すので本番の既存 profile には一切触れない
     app_id = options[:stg] == true ? "#{APP_IDENTIFIER}.stg" : APP_IDENTIFIER
 

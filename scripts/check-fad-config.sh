@@ -45,7 +45,7 @@ case "$TARGET" in
       exit 1
     }
     RESOLVED_APP_ID="$STG_APP_ID"
-    EXPECTED_PACKAGE="jp.co.ritmo.equusanatomy.stg"
+    EXPECTED_PACKAGE="com.equusanatomy.app.stg"
     EXPECTED_GROUP="${FAD_GROUP_STG:-stg-testers}"
     ;;
   prod)
@@ -63,7 +63,7 @@ case "$TARGET" in
       exit 1
     }
     RESOLVED_APP_ID="$PROD_APP_ID"
-    EXPECTED_PACKAGE="jp.co.ritmo.equusanatomy"
+    EXPECTED_PACKAGE="com.equusanatomy.app"
     EXPECTED_GROUP="$PROD_GROUP"
     ;;
   *)

@@ -70,7 +70,7 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 
 ## Google Play の初回だけ人がやること
 
-- Play Console でアプリ（`jp.co.ritmo.equusanatomy`）を作成する。API ではアプリを作れない
+- Play Console でアプリ（`com.equusanatomy.app`）を作成する。API ではアプリを作れない
 - **最初の 1 本の AAB は Play Console から手でアップロードする**。Play API は「一度も AAB が上がっていないアプリ」への送信を受け付けない。`store-build.yml` を `android_play=none` で流し、artifact の AAB を落として Console の内部テストに上げる
 - Play App Signing の登録（下記）
 
@@ -102,7 +102,7 @@ secrets の値はリポジトリに置かない。作成・更新はリポジト
 
 | 項目 | 値 / 状態 |
 |---|---|
-| Apple Developer Program / ASC のアプリレコード | TestFlight 経路があるので作成済みの前提（`jp.co.ritmo.equusanatomy`） |
+| Apple Developer Program / ASC のアプリレコード | TestFlight 経路があるので作成済みの前提（`com.equusanatomy.app`） |
 | ASC API キー | 既存 secrets（上表） |
 | カテゴリ | 下書き: プライマリ `EDUCATION`、セカンダリ `REFERENCE`（`fastlane/metadata/*_category.txt`） |
 | 著作権表記 | 下書き: `2026 kouiso / ritmo`（`fastlane/metadata/copyright.txt`） |

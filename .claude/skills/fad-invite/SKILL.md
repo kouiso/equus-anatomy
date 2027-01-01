@@ -13,10 +13,10 @@ description: Use before adding, removing, or changing any tester in Firebase App
 
 | 環境 | Firebase プロジェクト | OS | FAD アプリ（パッケージ名。`--app` に渡す app id ではない） | テスターグループ |
 | --- | --- | --- | --- | --- |
-| prod | `equus-anatomy`（番号 `318538396032`） | Android | `android:jp.co.ritmo.equusanatomy`（app id の全体は secret `FIREBASE_ANDROID_APP_ID`。ログでは伏せ字のため `unknown`） | `equus-testers-android` |
-| prod | `equus-anatomy`（番号 `318538396032`。`ios-device-sync.yml` の `FAD_PROJECT_NUMBER`） | iOS | `ios:jp.co.ritmo.equusanatomy`（全体は secret `FIREBASE_IOS_APP_ID`。`unknown`） | `equus-testers-ios` |
-| stg | `equus-anatomy`（prod と同じ） | Android | `android:jp.co.ritmo.equusanatomy.stg`（全体は secret `FIREBASE_ANDROID_APP_ID_STG`。`unknown`） | `stg-testers`（両 OS 共通） |
-| stg | `equus-anatomy`（prod と同じ） | iOS | `ios:jp.co.ritmo.equusanatomy.stg`（全体は secret `FIREBASE_IOS_APP_ID_STG`。`unknown`） | `stg-testers`（両 OS 共通） |
+| prod | `equus-anatomy`（番号 `318538396032`） | Android | `android:com.equusanatomy.app`（app id の全体は secret `FIREBASE_ANDROID_APP_ID`。ログでは伏せ字のため `unknown`） | `equus-testers-android` |
+| prod | `equus-anatomy`（番号 `318538396032`。`ios-device-sync.yml` の `FAD_PROJECT_NUMBER`） | iOS | `ios:com.equusanatomy.app`（全体は secret `FIREBASE_IOS_APP_ID`。`unknown`） | `equus-testers-ios` |
+| stg | `equus-anatomy`（prod と同じ） | Android | `android:com.equusanatomy.app.stg`（全体は secret `FIREBASE_ANDROID_APP_ID_STG`。`unknown`） | `stg-testers`（両 OS 共通） |
+| stg | `equus-anatomy`（prod と同じ） | iOS | `ios:com.equusanatomy.app.stg`（全体は secret `FIREBASE_IOS_APP_ID_STG`。`unknown`） | `stg-testers`（両 OS 共通） |
 
 - 環境は prod と stg の 2 つある。「環境は 1 つ」という近道はこの repo では使わない。依頼文に環境が書かれていなければ `?` として聞く。
 - 環境・グループの切り替えは `fad.yml` の `target` 入力（`prod` / `stg`）と、`FAD_GROUP_ANDROID`・`FAD_GROUP_IOS`・`FAD_GROUP_STG` で決まる。作り方と回し方は `doc/stg-distribution.md`。
