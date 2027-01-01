@@ -224,7 +224,12 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(waiting).toBeGreaterThan(unverified)
     expect(counted).toBeGreaterThan(waiting)
     expect(scope).toContain('同じ head に review を重ねず')
+    expect(scope).toContain('まだ回せなくても、「判定: must N件」（N は1以上）が並んでいて、その review より後に作者の動きがあれば見る')
     expect(scope).toContain('作者の動きに数えない')
+  })
+
+  it('承認を使えない COMMENT は、自分の PR でなくても must 0 件を先に書く', () => {
+    expect(body).toContain('自分の PR でない時は `must 0 件・should 0 件。` の後に、承認を使えない理由を書く')
   })
 
   it('MUST が1件以上の回も、次の回が読める判定の行を書く', () => {
