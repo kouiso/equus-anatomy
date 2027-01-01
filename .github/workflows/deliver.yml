@@ -1,6 +1,7 @@
 name: Deliver
 
-# main に入ったアプリの変更を、テスターの手元まで自動で届ける。
+# main に入ったアプリの変更を、まず stg（検証用の .stg アプリ）で自動で届ける。
+# 見て良ければ、同じ main を target=prod で流す。本番のテスター・Google Play・TestFlight へはこの時だけ届く。
 #
 #   preflight (Linux) ─┬─ android (Linux) ─ Firebase App Distribution / Google Play 内部テスト
 #                      └─ ios     (macOS) ─ Firebase App Distribution / TestFlight 内部テスト
@@ -10,7 +11,8 @@ name: Deliver
 # - macOS は Xcode が要る ios の job だけ。認証と行き先の確認は先に Linux で済ませ、そこで落ちる物では macOS を起こさない
 # - iOS の archive は1回。同じ archive から AdHoc 用と App Store 用の2つを書き出す
 # - 型・単体・e2e は PR と main の ci.yml が見ているので、ここでは繰り返さない
-# - 続けてマージした時、待ち行列に残るのは最新の1つだけ（concurrency）。配っている途中の物は止めない
+# - 続けてマージした時、待ち行列に残るのは最新の push だけ（concurrency）。配っている途中の物は止めない。
+#   頼んで流した実行（prod・端末追加）は push と別の列なので、置き換わって消えることは無い
 # - ランナーは標準の物だけ。larger runner は公開リポジトリでも課金される
 #
 # 審査への提出と一般公開はここからは行わない。人が各コンソールで判断する。
@@ -43,9 +45,9 @@ on:
           - android
           - ios
       target:
-        description: 配布先環境（stg=検証用 .stg アプリ / prod=本番。prod は main からのみ実行可）
+        description: 配布先（stg=検証用 .stg アプリ / prod=本番のテスター。prod は main からのみ）
         required: true
-        default: prod
+        default: stg
         type: choice
         options:
           - prod
@@ -76,9 +78,9 @@ env:
   # 下の2つは名前で、秘密ではない
   GOOGLE_WIF_PROVIDER: projects/318538396032/locations/global/workloadIdentityPools/github/providers/github
   GOOGLE_DELIVERY_ACCOUNT: app-delivery@equus-anatomy.iam.gserviceaccount.com
-  TARGET: ${{ inputs.target || 'prod' }}
-  # push の時は inputs が空なので、true として扱う
-  TO_STORES: ${{ (github.event_name == 'push' || inputs.stores) && (inputs.target || 'prod') == 'prod' }}
+  # push の時は inputs が空。本番へは、選んで流した時だけ出す
+  TARGET: ${{ inputs.target || 'stg' }}
+  TO_STORES: ${{ inputs.target == 'prod' && inputs.stores == true }}
   RELEASE_NOTES: ${{ inputs.release_notes || github.event.head_commit.message || format('{0} {1}', inputs.target, github.sha) }}
   FASTLANE_SKIP_UPDATE_CHECK: '1'
 
@@ -120,7 +122,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     concurrency:
-      group: ${{ github.workflow }}-android
+      group: ${{ github.workflow }}-android-${{ github.event_name == 'push' && 'push' || github.run_id }}
       # 送信の途中で殺すと配布先に中途半端な状態が残るので殺さない
       cancel-in-progress: false
     env:
@@ -255,7 +257,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     concurrency:
-      group: ${{ github.workflow }}-ios
+      group: ${{ github.workflow }}-ios-${{ github.event_name == 'push' && 'push' || github.run_id }}
       cancel-in-progress: false
     env:
       EXPECTED_ID: ${{ needs.preflight.outputs.ios_id }}

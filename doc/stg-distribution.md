@@ -22,13 +22,14 @@ issue #240。EQUUS の検証用配布。本番とは別のアプリ（`.stg` サ
 
 ## 配布する
 
-stg は手で流す（main に入った変更は、本番のテスターへ自動で届く）。GitHub Actions → `Deliver` → Run workflow:
+main に入った変更は、自動で stg に届く。見て良ければ、同じ main を `target=prod` で流して本番のテスターとストアのテスト用へ出す。
+手で流す時は GitHub Actions → `Deliver` → Run workflow:
 
 | 入力 | 意味 |
 |---|---|
 | Use workflow from | 配布したいコードのブランチ。prod は `main` 固定（main 以外で prod を選ぶとガードが落とす）。stg は feature ブランチからも回せる |
 | platform | android / ios / both |
-| target | `stg` = 検証版。`prod` = 本番（既定） |
+| target | `stg` = 検証版（既定）。`prod` = 本番 |
 | provision_ios | iOS の profile を match で作り直す（stg 初回・端末追加時のみ ON） |
 | stores | stg では使わん（ストアへは送らん） |
 | release_notes | テスターに見せる文面。空なら `<target> <sha>` |

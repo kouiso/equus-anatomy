@@ -19,7 +19,7 @@ description: Use before adding, removing, or changing any tester in Firebase App
 | stg | `equus-anatomy`（prod と同じ） | iOS | `ios:com.equusanatomy.app.stg` | `stg-testers`（両 OS 共通） |
 
 - 環境は prod と stg の 2 つある。「環境は 1 つ」という近道はこの repo では使わない。依頼文に環境が書かれていなければ `?` として聞く。
-- 環境は `deliver.yml` の `target` 入力（`prod` / `stg`）で決まり、グループは `scripts/fad-target.mjs` の `GROUPS` にある。main に入った変更は prod へ自動で届く。作り方と回し方は `doc/stg-distribution.md`。
+- 環境は `deliver.yml` の `target` 入力（`prod` / `stg`）で決まり、グループは `scripts/fad-target.mjs` の `GROUPS` にある。アプリに入る物が変わった main へのマージは stg へ自動で届く（文書・テスト・Web だけの変更では動かない）。prod へは `target=prod` で流した時だけ届く。作り方と回し方は `doc/stg-distribution.md`。
 - stg グループは両 OS 共通。stg に入れた人には iOS と Android の両方の stg リリースが届く。片方だけにしたいと言われたら、グループを足さずに聞く。
 - 表の `android:…` / `ios:…` はコンソールの URL に出るパッケージ名で、FAD の app id（`1:318538396032:android:<英数字>` の形）ではない。
   コマンドの `--app` にこれを渡さない。app id は `scripts/fad-app.mjs` が Firebase に聞いて引く。

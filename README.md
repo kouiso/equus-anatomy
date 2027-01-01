@@ -227,8 +227,8 @@ Cloudflare Pages。`main` が本番、PR はブランチ名付きの preview。
 CI の `deploy` job が `wrangler pages deploy dist` を打つ。GitHub の secrets に
 `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` が無い環境では黙って飛ぶ。
 
-アプリに入る物が変わって `main` に入ると、`deliver.yml` が FAD・Google Play 内部テスト・TestFlight 内部テストへ自動で届ける。
-審査への提出と一般公開は自動にしとらん。`deliver.yml` を手で流す時の `target=stg` で検証版（`.stg` バリアント・別 FAD アプリ）を配布できる。回し方は [doc/stg-distribution.md](doc/stg-distribution.md)。
+アプリに入る物が変わって `main` に入ると、`deliver.yml` が検証版（`.stg` バリアント・別 FAD アプリ）を自動で届ける。
+見て良ければ `target=prod` で流す。FAD の本番のテスター・Google Play 内部テスト・TestFlight 内部テストへ、1回でまとめて届く。審査への提出と一般公開は自動にしとらん。回し方は [doc/stg-distribution.md](doc/stg-distribution.md)。
 ストア提出物（AAB / App Store IPA）は `store-build.yml` で作れるが、既定では**どこにも送らん**。
 ストア提出はまだしない。経路・必要な secrets・提出時に人が埋める値は [doc/store/README.md](doc/store/README.md)。
 

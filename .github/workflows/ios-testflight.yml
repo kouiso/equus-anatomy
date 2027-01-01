@@ -1,7 +1,7 @@
 name: iOS TestFlight
 
 # 外部テストの配布と Beta App Review の提出を、人が選んで行う時に手で流す。
-# 内部テスターへは、main に入った変更を deliver.yml が自動で送っている。
+# 内部テスターへは、deliver.yml を target=prod で流した時に届く。
 # Beta App Review の提出には ASC 側の前提が要る（下記 inputs.submit_beta_review の説明）。
 
 on:

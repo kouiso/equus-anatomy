@@ -17,7 +17,7 @@
 
 | 経路 | ワークフロー | 何をするか | 外へ送るか |
 |---|---|---|---|
-| **自動の配布** | **`deliver.yml`** | アプリに入る物が変わって main に入ると、APK / AAB / IPA を作る | FAD・Google Play 内部テスト・TestFlight 内部テスト。審査と一般公開はしない |
+| **自動の配布** | **`deliver.yml`** | アプリに入る物が変わって main に入ると、検証版（stg）を作る。`target=prod` で流すと本番の APK / AAB / IPA を作る | stg は FAD だけ。prod は FAD・Google Play 内部テスト・TestFlight 内部テスト。審査と一般公開はしない |
 | TestFlight の外部テスト | `ios-testflight.yml` | 外部グループへの配布と Beta App Review を手で行う | TestFlight へアップロード（Beta App Review 提出は入力で明示した時だけ） |
 | **ストア用ビルド** | **`store-build.yml`** | AAB / App Store 署名 IPA を作る | **既定は送らない**（下表） |
 
@@ -27,7 +27,7 @@
 
 | 行き先 | 要る物 | 無い時 |
 |---|---|---|
-| FAD | 下の「Google の認証」と、Firebase に登録した `com.equusanatomy.app`（Android・iOS の2つ） | ビルドの前に止まる |
+| FAD | 下の「Google の認証」と、Firebase に登録した `com.equusanatomy.app` と `com.equusanatomy.app.stg`（それぞれ Android・iOS） | ビルドの前に止まる |
 | Google Play 内部テスト | 下の「初回だけ人がやること」と、GitHub の変数 `PLAY_RELEASE_STATUS` | 変数が空なら warning を出して飛ばす（AAB は artifact に残る） |
 | TestFlight 内部テスト | App Store Connect の `com.equusanatomy.app` の枠（API では作れない）と App Store 用の profile。届くには TestFlight の内部テストのグループも要る（「自動配信」を入れて作り、テスターを足す） | 枠か profile が無ければ warning を出して飛ばす。グループが無い時は、送れてもテスターには届かない |
 
