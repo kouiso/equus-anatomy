@@ -144,7 +144,8 @@
             "varsIgnorePattern": "^$",
             "argsIgnorePattern": "^$",
             "caughtErrorsIgnorePattern": "^$",
-            "destructuredArrayIgnorePattern": "^$"
+            "destructuredArrayIgnorePattern": "^$",
+            "reportVarsOnlyUsedAsTypes": true
           }
         ],
         "eslint-js/no-dupe-args": "error"
