@@ -250,18 +250,34 @@ jobs:
           f=".device-sync/fad_devices.txt"
           printf 'Device ID\tDevice Name\tDevice Platform\n' > "$f"
           # testers の一覧（v1）に端末は載らない。UDID を返すのはこの窓口だけ
-          curl -fsS -H "Authorization: Bearer $FAD_ACCESS_TOKEN" \
+          # jq の型の誤りの文は入力の値を引くので、stderr は捨てて決まった文を出す
+          if ! curl -fsS -H "Authorization: Bearer $FAD_ACCESS_TOKEN" \
             "https://firebaseappdistribution.googleapis.com/v1alpha/projects/$FAD_PROJECT_NUMBER/testers:udids" \
-            | jq -r '.testerUdids[]? | select(.udid) | [.udid, (.name // "ios"), (.platform // "ios")] | @tsv' >> "$f"
-          if grep -v '^Device ID' "$f" | grep -q '[^[:space:]]'; then
-            # 登録済みの端末は飛ばし、新しい端末だけが登録される
+            | jq -r '.testerUdids[]? | select(.udid) | [.udid, (.name // "ios"), (.platform // "ios")] | @tsv' 2>/dev/null >> "$f"; then
+            echo "::error::FAD の端末の一覧を読めない" >&2
+            exit 1
+          fi
+          n=$(grep -v '^Device ID' "$f" | grep -c '[^[:space:]]' || true)
+          if [ "$n" -gt 0 ]; then
+            # 登録済みの端末は飛ばし、新しい端末だけが登録される。
+            # ログには件数と終了コードだけを残す
+            rc=0
             bundle exec fastlane run register_devices \
-              devices_file:"$PWD/$f" team_id:"$TEAM_ID" api_key_path:/tmp/asc_key.json
+              devices_file:"$PWD/$f" team_id:"$TEAM_ID" api_key_path:/tmp/asc_key.json >/dev/null 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::register_devices 失敗 devices=$n exit=$rc" >&2
+              exit "$rc"
+            fi
+            echo "register_devices 成功 devices=$n exit=0"
           fi
 
       - name: Count registered devices
         id: devices
+        env:
+          # 下のハッシュの鍵に使う
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
+          set -euo pipefail
           f=".device-sync/fad_devices.txt"
           n=0
           if [ -f "$f" ]; then
@@ -269,6 +285,15 @@ jobs:
           fi
           echo "count=$n" >> "$GITHUB_OUTPUT"
           echo "devices=$n"
+          # cache には端末の一覧の鍵付きハッシュだけを置く
+          if [ "$n" -gt 0 ]; then
+            digest=$(python3 -c 'import hashlib, hmac, os, sys
+          key = os.environ.get("ASC_KEY_P8") or sys.exit("ASC_KEY_P8 is empty")
+          data = b"fad-devices-v2\n" + open(sys.argv[1], "rb").read()
+          print(hmac.new(key.encode(), data, hashlib.sha256).hexdigest())' "$f")
+            printf '%s\n' "$digest" > .device-sync/devices.hmac
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Auth to Google Cloud (ledger SA)
         id: auth
@@ -300,7 +325,7 @@ jobs:
               404) echo "$dname" >> /tmp/new_devices.txt ;;
               200) ;;
               *)
-                echo "Firestore lookup error ($code): $udid" >&2
+                echo "Firestore lookup error ($code)" >&2
                 exit 1
                 ;;
             esac
@@ -317,9 +342,10 @@ jobs:
                 -H "Authorization: Bearer $GCP_ACCESS_TOKEN" \
                 -H "Content-Type: application/json" -d "$body" > /dev/null
             fi
-            echo "ledger: $dname / $udid"
           done
+          echo "ledger: 更新した"
           uniq="$(sort -u /tmp/new_devices.txt | paste -sd ', ' -)"
+          if [ -n "$uniq" ]; then echo "::add-mask::$uniq"; fi
           echo "new_devices=$uniq" >> "$GITHUB_OUTPUT"
 
       - name: Notify Horsemanager通知 space on new devices
@@ -333,10 +359,10 @@ jobs:
           # WHY: 通知失敗で後段の再配布トリガーを止めない
           curl -sS -X POST -H "Content-Type: application/json" -d "$payload" "$WEBHOOK" > /dev/null || \
             echo "::warning::Chat 通知に失敗しました"
-          echo "chat notified: $NEW_DEVICES"
+          echo "chat notified"
 
 
-      # devices ファイルのハッシュをキャッシュキーにして、UDID 集合が
+      # 端末の一覧の鍵付きハッシュをキャッシュキーにして、UDID 集合が
       # 変わった時だけ profile 更新＋再配布を起動する。
       # キャッシュ消失時の誤起動は冪等で害が無いので許容する
       - name: Detect device set change
@@ -344,8 +370,8 @@ jobs:
         if: steps.devices.outputs.count != '0'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .device-sync/fad_devices.txt
-          key: fad-devices-${{ hashFiles('.device-sync/fad_devices.txt') }}
+          path: .device-sync/devices.hmac
+          key: fad-devices-v2-${{ steps.devices.outputs.digest }}
 
       - name: Trigger iOS rebuild & redistribute
         if: steps.devices.outputs.count != '0' && steps.cache.outputs.cache-hit != 'true' && (github.event_name == 'schedule' || inputs.rebuild)
@@ -372,5 +398,5 @@ jobs:
         if: success() && steps.devices.outputs.count != '0' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .device-sync/fad_devices.txt
-          key: fad-devices-${{ hashFiles('.device-sync/fad_devices.txt') }}
+          path: .device-sync/devices.hmac
+          key: fad-devices-v2-${{ steps.devices.outputs.digest }}

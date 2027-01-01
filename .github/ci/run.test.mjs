@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -142,4 +142,44 @@ test('Task native alias accepts only prepared non-publishing build variants', t 
   const bad = fixture(t);
   assert.equal(bad.run('native', { EQUUS_CI_NATIVE_VARIANT: 'testflight' }).status, 2);
   assert.equal(bad.calls().length, 0);
+});
+
+// uses の行が属する step 全体を返す。name や if が uses より先に来る step もある
+function stepsUsing(text, action) {
+  const lines = text.split('\n'), indent = line => line.search(/\S/);
+  return lines.flatMap((line, at) => {
+    if (!action.test(line)) return [];
+    let start = at;
+    while (!/^\s*- /.test(lines[start])) start--;
+    let end = at + 1;
+    while (end < lines.length && (!lines[end].trim() || indent(lines[end]) > indent(lines[start]))) end++;
+    return [lines.slice(start, end).join('\n')];
+  });
+}
+// path の値を行ごとに返す。env の参照は同じファイルの定義に置き換える
+function pathsOf(step, text) {
+  const lines = step.split('\n'), at = lines.findIndex(x => /^\s*path:/.test(x));
+  assert.notEqual(at, -1, step);
+  const first = lines[at].replace(/^\s*path:\s*/, ''), depth = lines[at].search(/\S/), values = /^[|>]/.test(first) ? [] : [first];
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() && line.search(/\S/) <= depth) break;
+    if (line.trim()) values.push(line.trim());
+  }
+  return values.map(x => x.replace(/^['"]|['"]$/g, '').replace(/\$\{\{\s*env\.(\w+)\s*\}\}/g, (ref, key) => text.match(new RegExp(`^\\s*${key}:\\s*(.+)$`, 'm'))?.[1] ?? ref));
+}
+const keptInJob = /\.ipa\b|\.xcarchive|env\.\w*ipa|device-sync(?!\/devices\.hmac)|(^|\/)build\/ios|^(\.\/)?(build)?\/?(\*.*)?$|^\.\/?$|github\.workspace\s*\}\}\/?(build\/?)?(\*.*)?$/i;
+
+test('IPA never leaves the job through artifacts or caches', () => {
+  const dir = path.join(source, '.github/workflows');
+  let uploads = 0;
+  for (const file of readdirSync(dir).filter(x => /\.ya?ml$/.test(x))) {
+    const text = readFileSync(path.join(dir, file), 'utf8');
+    uploads += stepsUsing(text, /uses:\s*actions\/upload-artifact@/).length;
+    for (const step of stepsUsing(text, /uses:\s*actions\/(upload-artifact|cache(\/\w+)?)@/)) {
+      for (const value of pathsOf(step, text)) assert.doesNotMatch(value, keptInJob, file);
+    }
+  }
+  assert.ok(uploads > 0);
+  for (const value of ['build/ios/app.ipa', 'build/ios', 'build', 'build/**', '**/*.ipa', '.', '${{ env.IPA }}', '.device-sync/fad_devices.txt', '.device-sync']) assert.match(value, keptInJob);
+  for (const value of ['android/app/build/outputs/apk/release/app-release.apk', 'r2g/flutter/build/web/**', '.device-sync/devices.hmac']) assert.doesNotMatch(value, keptInJob);
 });

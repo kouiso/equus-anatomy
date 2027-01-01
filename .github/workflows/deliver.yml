@@ -351,11 +351,7 @@ jobs:
             --release-notes "$RELEASE_NOTES"
           echo "- Firebase App Distribution: 配布した（\`$EXPECTED_ID\` → \`$FAD_GROUP\`）" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: equus-ios${{ env.TARGET == 'stg' && '-stg' || '' }}-adhoc.ipa
-          path: build/ios/equus-anatomy.ipa
-          retention-days: 14
+      # IPA を job の外に出さない
 
       - name: Send to TestFlight (internal testers)
         if: env.TO_STORES == 'true' && hashFiles('build/ios/equus-anatomy-appstore.ipa') != ''

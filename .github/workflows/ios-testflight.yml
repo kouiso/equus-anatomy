@@ -121,9 +121,4 @@ jobs:
           fi
           [ "${{ inputs.submit_beta_review }}" = "true" ] && ARGS+=("submit_review:true")
           bundle exec fastlane ios beta "${ARGS[@]}"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: equus-ios-appstore.ipa
-          path: build/ios/equus-anatomy-appstore.ipa
-          retention-days: 14
+      # IPA を job の外に出さない

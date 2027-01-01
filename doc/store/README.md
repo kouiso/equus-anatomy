@@ -19,7 +19,7 @@
 |---|---|---|---|
 | **自動の配布** | **`deliver.yml`** | アプリに入る物が変わって main に入ると、検証版（stg）を作る。`target=prod` で流すと本番の APK / AAB / IPA を作る | stg は FAD だけ。prod は FAD・Google Play 内部テスト・TestFlight 内部テスト。審査と一般公開はしない |
 | TestFlight の外部テスト | `ios-testflight.yml` | 外部グループへの配布と Beta App Review を手で行う | TestFlight へアップロード（Beta App Review 提出は入力で明示した時だけ） |
-| **ストア用ビルド** | **`store-build.yml`** | AAB / App Store 署名 IPA を作る | **既定は送らない**（下表） |
+| **ストア用ビルド** | **`store-build.yml`** | AAB / App Store 署名 IPA を作る。artifact に残すのは AAB だけで、IPA は job の外に出さない | **既定は送らない**（下表） |
 
 ### deliver.yml が送る条件
 
