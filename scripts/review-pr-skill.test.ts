@@ -211,6 +211,26 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(approve).toContain('`comments[]` に入れず')
   })
 
+  it('レビューの対象から外すかは Approve でなく今の head への判定で決める', () => {
+    const scope = section('#### 0.5a', '#### 0.5b')
+    expect(scope).toContain('`reviewDecision` は問わない')
+    expect(scope).not.toContain('`APPROVED` で、数えられる')
+    expect(scope).toContain('`commit.oid` が今の `headRefOid` と同じ')
+    const unverified = scope.indexOf('| `Cross-review unavailable:` か「反証役: 未実施」')
+    const waiting = scope.indexOf('| 「判定: must N件」（N は1以上）か `レビュアー異議あり:`')
+    const counted = scope.indexOf('| 「判定: must 0件」か、結論の行の「must 0 件」')
+    // 上から順に当てる表なので、must 0件の行が先に来ると反証が未実施の判定まで外れる。
+    expect(unverified).toBeGreaterThan(0)
+    expect(waiting).toBeGreaterThan(unverified)
+    expect(counted).toBeGreaterThan(waiting)
+    expect(scope).toContain('同じ head に review を重ねず')
+    expect(scope).toContain('作者の動きに数えない')
+  })
+
+  it('MUST が1件以上の回も、次の回が読める判定の行を書く', () => {
+    expect(body).toContain('MUST が1件以上の時は、どの回でも本文に「判定: must N件」の1行を書く')
+  })
+
   it('.claude 側の写しは SKILL.md と assets も正本と同じ', () => {
     const files = ['SKILL.md', 'assets/coverage-denominator.sh', 'assets/spec-fetch-coverage.sh']
     for (const file of files) {
