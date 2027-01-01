@@ -6,6 +6,13 @@ const SKILL = '.agents/skills/review-pr/SKILL.md'
 // review-pr は「pending にせず、承認も待たず、そのまま投稿する」形に直した。
 // 別の節に旧モードの手順が残ると指示が食い違うので、投稿まわりの約束を機械で突き合わせる。
 describe('review-pr skill の投稿まわりに旧モードが残っていない', () => {
+  it('相互確認が両方使えない回は Approve の枝に入らず、must 0件と書かない', () => {
+    const body = readFileSync('.agents/skills/review-pr/SKILL.md', 'utf8')
+    const gate = body.slice(body.indexOf('#### Phase 3e'), body.indexOf('**UI unseen = Approve しない。**'))
+    expect(gate).toContain('`Cross-review unavailable:` の回は 4b に入らない')
+    expect(gate).toContain('「判定: must 0件」も「must 0 件」も書かない')
+  })
+
   const body = readFileSync(SKILL, 'utf8')
   const section = (startMarker: string, endMarker?: string) => {
     const start = body.indexOf(startMarker)
