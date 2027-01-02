@@ -235,6 +235,8 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(pending).toBeGreaterThan(waiting)
     expect(counted).toBeGreaterThan(pending)
     expect(scope).toContain('行が無くても N を 0 と見なさない')
+    // 本文の N は投稿した時の数なので、そのまま当てると後で全部解決した PR が「作者待ち」に残る
+    expect(scope).toContain('本文の N が1以上でも、今の N を数え直して表に当てる')
   })
 
   it('承認を使えない COMMENT は、自分の PR でなくても must 0 件を先に書く', () => {
@@ -479,6 +481,15 @@ else if (a[0] === 'issue') {
     for (const ref of ['o/r#362', 'o/r#361', 'o/r#55', 'o/r#48', 'o/r#7', 'o/x#2', 'o/r#3']) {
       expect(result.stdout).toContain(row(ref))
     }
+  })
+
+  it.each([
+    ['spec-fetch-coverage.sh', 'xyz/def#2 — title of xyz/def'],
+    ['coverage-denominator.sh', '紐づくIssue: xyz/def#2 '],
+  ])('%s は、「と」の直後に空白なしで書いた repo 名に「と」を混ぜない', (tool, row) => {
+    const result = run(tool, ['o/r', '1'], 'Refs #1とxyz/def#2')
+    expect(result.stdout).toContain(row)
+    expect(result.stdout).not.toContain('とxyz/def#2 ')
   })
 
   it('Issue の本文の 親 PBI: #N を linked issue に数える', () => {

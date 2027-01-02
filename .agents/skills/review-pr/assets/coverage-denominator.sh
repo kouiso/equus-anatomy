@@ -30,7 +30,8 @@ drop_parens() { sed -e 's/（/(/g' -e 's/）/)/g' -e :a -e 's/([^()]*)//g' -e ta
 # Refs と親の行に並んだ番号を全部と、閉じる語のすぐ後の番号1つを、owner/repo#番号 の形で出す。番号だけの形は $1 の repo
 # Closes #1 #2 で拾うのは #1 だけ。GitHub も番号ごとに閉じる語が要るので、そろえる
 keyword_refs() {
-  local text num='([[:alnum:]_.-]+/[[:alnum:]_.-]+)?#[0-9]+'
+  # repo 名を [[:alnum:]] にすると UTF-8 の環境で「と」も文字に数え、無い Issue を取りに行く
+  local text num='([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+'
   # 並びの途中の Issue URL を飛ばさないと、その後ろの番号が落ちる
   local item="(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+(#issuecomment-[0-9]+)?|$num)"
   text=$(cat)

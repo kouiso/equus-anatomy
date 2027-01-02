@@ -64,7 +64,8 @@ drop_parens() { sed -e 's/（/(/g' -e 's/）/)/g' -e :a -e 's/([^()]*)//g' -e ta
 # issue の URL、owner/repo#番号、Refs #番号 を拾う。番号だけの形は $1（書かれた場所の repo）の issue とする
 # owner/repo の形は直前の文字を見て URL の断片を外す
 issue_refs() {
-  local text num='([[:alnum:]_.-]+/[[:alnum:]_.-]+)?#[0-9]+'
+  # repo 名を [[:alnum:]] にすると UTF-8 の環境で「と」も文字に数え、無い Issue を取りに行く
+  local text num='([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+'
   # 並びの途中の Issue URL を飛ばさないと、その後ろの番号が落ちる
   local item="(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+(#issuecomment-[0-9]+)?|$num)"
   text=$(cat)
