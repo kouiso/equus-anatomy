@@ -339,24 +339,30 @@ describe('review-pr skill の取得の道具', () => {
   const PARTIAL = '[{"body":"Refs o/z#9 https://example.com/partial"},{"body":"https://exa'
 
   // 本物の GitHub に触れないように、PATH の先頭へ偽の gh を置いて流す
-  const run = (script: string, args: string[], prBody: string, failIssue = false, chain: Record<string, string> = {}, comments: unknown[] = [], broken: Record<string, Failure> = {}, leftover: Record<string, string> = {}) => {
+  const run = (script: string, args: string[], prBody: string, failIssue = false, chain: Record<string, string> = {}, comments: unknown[] = [], broken: Record<string, Failure> = {}, leftover: Record<string, string> = {}, pages: Record<string, unknown[][]> = {}) => {
     const dir = mkdtempSync(join(tmpdir(), 'review-pr-'))
     const fake = `#!/usr/bin/env node
 const a = process.argv.slice(2)
+const jqAt = a.indexOf('--jq')
 const out = (v) => process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v))
 const repo = a[a.indexOf('--repo') + 1]
 // 取得の失敗の形。1ページ目は誤りの本文、2ページ目は途中までの配列で、どちらも 1 で終わる。cut は途中で切れたのに 0 で終わる
 const key = a[0] === 'api' ? a[1] : a[0] === 'issue' ? 'issue:' + a[2] : a[1]
-const mode = a.includes('--jq') ? undefined : ${JSON.stringify(broken)}[key]
+const mode = ${JSON.stringify(broken)}[key]
 if (mode) {
   out(mode === 'page1' ? '{"message":"Server Error"}' : ${JSON.stringify(PARTIAL)})
-  process.exit(mode === 'cut' ? 0 : 1)
+  // --jq は途中で切れた JSON を読めないので、cut でも 1 で終わる
+  process.exit(mode === 'cut' && jqAt < 0 ? 0 : 1)
 }
 if (a[0] === 'pr' && a[1] === 'view') out({ title: 't', body: ${JSON.stringify(prBody)}, headRefOid: 'x', closingIssuesReferences: [] })
 else if (a[0] === 'issue') {
   if (${failIssue}) process.exit(1)
   out({ number: Number(a[2]), title: 'title of ' + repo, body: ${JSON.stringify(chain)}[a[2]] ?? '', state: 'OPEN' })
-} else if (a[0] === 'api') out(a.includes('--jq') ? '' : a[1] === 'repos/o/r/issues/1/comments' ? ${JSON.stringify(comments)} : [])
+} else if (a[0] === 'api') {
+  // 本物の gh と同じように、--jq の式はページごとに流す
+  if (jqAt >= 0) for (const page of ${JSON.stringify(pages)}[a[1]] ?? [[]]) out(require('node:child_process').execFileSync('jq', ['-rc', a[jqAt + 1]], { input: JSON.stringify(page), encoding: 'utf8' }))
+  else out(a[1] === 'repos/o/r/issues/1/comments' ? ${JSON.stringify(comments)} : [])
+}
 `
     writeFileSync(join(dir, 'gh'), fake)
     chmodSync(join(dir, 'gh'), 0o755)
@@ -417,6 +423,11 @@ else if (a[0] === 'issue') {
       expect(spec.stdout).toContain(`${ref} — title of`)
       expect(denominator.stdout).toContain(`紐づくIssue: ${ref} `)
     }
+  })
+
+  it('Issue の本文の 親 PBI: #N を linked issue に数える', () => {
+    const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs #5', false, { '5': '親 PBI: #185' })
+    expect(result.stdout).toContain('o/r#185 — title of o/r')
   })
 
   it('分母の親 Issue も、並んだ番号を全部数える', () => {
@@ -517,6 +528,26 @@ else if (a[0] === 'issue') {
     const result = run('coverage-denominator.sh', ['o/r', '1'], 'Refs o/other#88')
     expect(result.stdout).toContain('紐づくIssue: o/other#88')
     expect(result.status).toBe(0)
+  })
+
+  it('分母のコメントの件数は、全ページを足して数える', () => {
+    const pages = { 'repos/o/r/issues/1/comments': [[{}, {}, {}], [{}, {}]] }
+    const result = run('coverage-denominator.sh', ['o/r', '1'], '本文', false, {}, [], {}, {}, pages)
+    expect(result.stdout).toContain('会話コメント: 5件')
+    expect(result.status).toBe(0)
+  })
+
+  it.each([
+    'repos/o/r/pulls/1/comments',
+    'repos/o/r/issues/1/comments',
+    'repos/o/r/issues/5/comments',
+    'repos/o/r/issues/7/comments',
+  ])('分母の件数の取得の失敗（%s）は、? 件にして 1 で終わる', (path) => {
+    for (const mode of FAILURES) {
+      const result = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #5', false, { '5': 'Refs #7' }, [], { [path]: mode })
+      expect(result.stdout, mode).toContain('?件')
+      expect(result.status, mode).toBe(1)
+    }
   })
 
   it('分母に取れない物がある時は 1 で終わる', () => {

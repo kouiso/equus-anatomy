@@ -68,6 +68,7 @@ issue_refs() {
       | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+'
     { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$num(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$num)*" <<<"$text"
       grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<<"$text"
+      grep -oiE "(Parent|親)[^0-9#]{0,8}$num(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$num)*" <<<"$text"
     } | grep -oE "$num" | sed "s|^#|$1#|"
   } | sort -u
 }
