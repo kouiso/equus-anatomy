@@ -28,7 +28,7 @@ argument-hint: "<PR番号またはURL>"
 - Codex へ渡す時は、「## 投稿」の節を prompt に**そのまま貼る**（レビューは Devin へ渡さん、kouiso 2026-11-10）。
   Codex は `.claude/skills/` を自動で読まんので、貼らんと投稿の決まりが効かん。
   貼る範囲は「## 投稿」から「### 配布」の直前まで。
-- **bot のレビューの扱い**: Devin Review は起こさず、待たず、マージの条件にしない。マージの前に、今の head への「判定: must 0件」が、作った AI とは別のレビュー役から出ていて、反証役の異議が残っていない事が要る。判定は COMMENT でもよい。Approve は付けられる時に付け、無くても止めない。検査など、ほかの条件は変えない。手順 2d の相互確認が反証役の確かめに当たる。`Cross-review unavailable:` の回と、異議が残った回（unresolved が1以上）は数えない。数える回の 4a で MUST が 0 件の時は、`event` が `REQUEST_CHANGES` でも、本文に「判定: must 0件」の1行を書く。4b の COMMENT は、結論の行の「must 0 件」がこれに当たる。MUST が1件以上の時は、どの回でも本文に「判定: must N件」の1行を書く。すでに付いている Devin Review と CodeRabbit の指摘は、重さを問わず全部に、直した commit か直さない理由を返信し、解決してからマージする。ただし、今の head で成り立つ不具合とセキュリティの指摘は、直すまでマージしない。理由の返信だけで閉じてよいのは、作者でないレビュー役が、誤検知か仕様どおりだと現物で確かめた時だけ。レビュー担当は bot の指摘を入力として読み、判断は自分で書く。
+- **bot のレビューの扱い**: Devin Review は起こさず、待たず、マージの条件にしない。マージの前に、今の head への「判定: must 0件」が、作った AI とは別のレビュー役から出ていて、反証役の異議が残っていない事が要る。判定は COMMENT でもよい。Approve は付けられる時に付け、無くても止めない。検査など、ほかの条件は変えない。手順 2d の相互確認が反証役の確かめに当たる。`Cross-review unavailable:` の回と、異議が残った回（unresolved が1以上）は数えない。数える回の 4a で MUST が 0 件の時は、`event` が `REQUEST_CHANGES` でも、本文に「判定: must 0件」の1行を書く。4b の COMMENT は、結論の行の「must 0 件」がこれに当たる。MUST が1件以上の時は、どの回でも本文に「判定: must N件」の1行を書く。すでに付いている bot の指摘（Devin Review、CodeRabbit、ほかの bot の全部）は、重さを問わず全部に、直した commit か直さない理由を返信し、解決してからマージする。ただし、今の head で成り立つ不具合とセキュリティの指摘は、直すまでマージしない。理由の返信だけで閉じてよいのは、作者でないレビュー役が、誤検知か仕様どおりだと現物で確かめた時だけ。レビュー担当は bot の指摘を入力として読み、判断は自分で書く。
 
 ## 文句が出たら、その場でこのファイルを直す（/bad を待たへん）
 
@@ -649,8 +649,8 @@ ${CLAUDE_SKILL_DIR}/assets/spec-fetch-coverage.sh <owner>/<repo> <pr-number>
 ```
 
 Its stdout **is** the coverage report — paste it verbatim. It resolves every linked issue
-(closingIssuesReferences **plus** issue URLs found in the PR body and in every comment, recursed
-2 levels), pulls each one's body and **all** its comments paginated, and lists every external URL
+(closingIssuesReferences **plus** issue URLs and `owner/repo#N` refs found in the PR body and in every comment, recursed
+2 levels; an issue it cannot fetch is a `❌` row), pulls each one's body and **all** its comments paginated, and lists every external URL
 it saw as `❌ 未取得`. Exit 0 = `ALL_FETCHED`, exit 3 = `GAPS_PRESENT` → Phase 1.5 is required.
 
 Writing the table by hand is banned: hand-fetching 13 linked issues is ~26 round trips, so under
@@ -680,6 +680,7 @@ ${CLAUDE_SKILL_DIR}/assets/coverage-denominator.sh <owner/repo> <pr> [<pr> ...]
 出るもの: レビュー/会話コメントの件数、PR本文の外部リンク(Figma/Slack/Notion)、
 `closingIssuesReferences` **と PR本文の Closes/Refs 両方**から起こした紐づきIssue、その親Issue、
 各Issueのコメント件数。`R/N` の N はここが出す。R は自分で埋める。
+終了コードは、分母を全部出せたら 0、取れない物があれば 1。0 は読み終えた意味ではない。
 
 埋められへんものが1件でも残ったら、**その場で** Phase 1.5b の AskUserQuestion を出す。
 黙って進んで後から白状するのは違反。
@@ -964,7 +965,28 @@ Gate requirements:
 
 #### 2d — Codex adversarial cross-review (Claude subagent fallback) (mandatory — ALL scales, including Trivial)
 
-公開リポジトリでも、この 2d は省略しない。Devin Review と CodeRabbit の指摘は、Phase 2 の候補と同じ扱いで読み、この 2d の相互確認にかける。Devin Review は入力であって、2d を走らせる engine でも、2d の代わりでもない。この2者のスレッドだけは、Phase 1 の取得結果を使い回さず、2d の手順 3 の前・Phase 3e の判定の直前・投稿の直前に `gh api graphql` の query（mutation は使わない）で `reviewThreads` を取り直して読む。数える対象は、head を問わず isResolved=false の全スレッドと、resolve 済みでも Phase 4c の決め方で「未対応」になる bot のスレッドで、isOutdated のものは別に数を書く。Phase 3 に入った後に届いた指摘は、2d にかけ直してから 3a に入れてトリアージし直す。Devin Review と CodeRabbit の指摘は Phase 3e の W に数えない（W は 2d の異議だけ）。2d の出力行は `Cross-review @<sha>` か `Cross-review unavailable:` のままで、`Cross-review skipped` の行は作らない。
+公開リポジトリでも、この 2d は省略しない。bot の指摘（Devin Review、CodeRabbit、ほかの bot の全部）は、Phase 2 の候補と同じ扱いで読み、この 2d の相互確認にかける。Devin Review は入力であって、2d を走らせる engine でも、2d の代わりでもない。レビューのスレッドだけは、Phase 1 の取得結果を使い回さず、2d の手順 3 の前・Phase 3e の判定の直前・投稿の直前に 下の query（mutation は使わない）で `reviewThreads` を取り直して読む。Phase 3 に入った後に届いた指摘は、2d にかけ直してから 3a に入れてトリアージし直す。bot の指摘は Phase 3e の W に数えない（W は 2d の異議だけ）。2d の出力行は `Cross-review @<sha>` か `Cross-review unavailable:` のままで、`Cross-review skipped` の行は作らない。
+
+```bash
+gh api graphql --paginate -f owner=<OWNER> -f repo=<REPO> -F pr=<PR_NUMBER> -f query='
+query($owner:String!, $repo:String!, $pr:Int!, $endCursor:String) {
+  repository(owner:$owner, name:$repo) { pullRequest(number:$pr) {
+    reviewThreads(first:100, after:$endCursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { isResolved isOutdated path line
+        comments(first:100) { totalCount nodes { databaseId createdAt url body author { login __typename } } } }
+    } } } }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | @json'
+```
+
+- 1行が1スレッド。数は行数で数える（`--jq` はページごとに走るので `length` で数えない）。
+- `--paginate` はスレッドのページだけを送る。`comments.totalCount` が取れた件数より多いスレッドは、`gh api --paginate repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/comments` で残りの返信を読む。
+- bot は先頭のコメントの `author.__typename` が `Bot` かで見分ける。同じ bot の login は GraphQL では `coderabbitai`、REST では `coderabbitai[bot]` なので、突き合わせる時は `[bot]` を外す。
+
+**未解決・未対応の数（N）**は次の合計で、Phase 3e と 4b はこの数を書く。同じ指摘は1回だけ数え、`isOutdated` の分は内数を添える。
+
+- head と書き手を問わず、`isResolved=false` の全スレッド
+- resolve 済みでも Phase 4c の決め方で「未対応」になる bot のスレッド
+- レビュー本文か会話欄だけの bot の指摘で「未対応」の物
 
 bot がレビュー本文か会話欄だけに書いた指摘は `reviewThreads` に出ない。2d の手順 3 の前・Phase 3e の判定の直前・投稿の直前に、0.5a の「判定の後の bot の指摘」の2本目と3本目のコマンドも流す。この時の `<SUBMITTED_AT>` は `1970-01-01T00:00:00Z`、`<REVIEWER_LOGIN>` は投稿に使う login にする。指摘があれば、2d にかけてから 3a に入れる。前に読んだ後で書き換わった書き込みは、読み直す。
 
@@ -1148,7 +1170,7 @@ Detection: 4a-build で coordination を MUST・SHOULD から外した後も Pha
 
 #### Phase 3b.5 — Duplicate-indication filter (all reviewers + bots + self-comments)
 
-Compare each finding against all existing review comments fetched in Phase 1. For Devin Review and CodeRabbit, also compare against the `reviewThreads` re-fetched before 2d step 3 (public repositories); use the Phase 1 result for all other reviewers.
+Compare each finding against all existing review comments fetched in Phase 1. For every bot, also compare against the `reviewThreads` re-fetched before 2d step 3 (public repositories); use the Phase 1 result for all other reviewers.
 
 **Match criterion (AI-runnable, all four must hold)**:
 
@@ -1234,7 +1256,7 @@ Mechanical branch on counts (no AI judgment). 件数は 3b.4 の anchor triage �
 
 `Cross-review unavailable:` の回は 4b に入らない。4b に当たる回は 4a の `event: COMMENT` にする。どの event でも、本文にその `Cross-review unavailable:` の行を書き、「判定: must 0件」も「must 0 件」も書かない。異議が残った回（W ≥ 1）も、どちらも書かない。
 
-公開リポジトリでは、Approve の review 本文に（書き方は Phase 4b の手順2）、head を問わない Devin Review と CodeRabbit の未解決スレッドが残る時は、その数を書く。W = 0 は「2d の異議が無い」という意味だけで、「bot の指摘が解決済み」という意味ではない。未解決が1件以上なら「未解決 N 件。解決するまでマージしない」と添える。
+公開リポジトリでは、Approve の review 本文に（書き方は Phase 4b の手順2）、2d の「未解決・未対応の数（N）」が1以上なら、その数を書く。W = 0 は「2d の異議が無い」という意味だけで、「bot の指摘が解決済み」という意味ではない。N が1以上なら「未解決・未対応 N 件。解決するまでマージしない。」と添える。
 
 **UI unseen = Approve しない。** WHEN the diff touches anything rendered (component, style,
 copy, layout) AND the changed screen has not been looked at on a device / dev env at this head
@@ -1549,7 +1571,7 @@ Before posting, run the bot-finding refresh whose canonical procedure is in 2d. 
 - Body coverage: 行に結べない指摘は `body` に題・根拠・直し方を書く。`comments[]` が空でも、作者にはこの body で修正理由が届く。既存のボットのスレッドに根拠がある時は、そのスレッドへの返信でも同じ根拠を補う。
 - New threads: one `POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `body`（Step build-v で決めた物だけ）, `event`, `comments[]` (Common payload). `event` は MUST か SHOULD があれば `REQUEST_CHANGES`、無ければ `COMMENT`。自分の PR など `REQUEST_CHANGES` が使えない時は `COMMENT`。`event` を必ず付けて、pending にしない。新規コメントが0件でも（残りが全部返信か重複除外でも）、MUST か SHOULD があれば `comments[]` を空にして `body` と `event` 付きで投稿する。重複で投稿を省いた分・投稿済みの分・返信に回した分の MUST・SHOULD が1件以上あれば、新規コメントの有無に関わらず、`body` に `must N 件・should N 件（既存スレッドと重複: <thread URL>）` と書く。`Cross-review unavailable:` の回か異議が残った回で must が 0 件の時は、should の数だけ書く。前の review の本文だけに書いてある、行が無い分はこの N に入れず、2e の1行（題と前の review の URL）で書く。返信用の API は判定を作らないので、返信だけで終えない。
 - Reply to an existing bot thread (from Phase 3b.5): REST `POST /repos/<O>/<R>/pulls/<N>/comments/<COMMENT_ID>/replies` with `@<author>` mention.
-- 確かめの記録（Phase 4c の「仕様確認のみ」「誤検知」「直さない（理由を確認済み）」）: スレッドがある指摘はそのスレッドへの返信に、無い指摘は PR の会話欄に元の書き込みの URL を付けて、`レビュー役の確かめ: <判定>／<根拠>／<見た head>` と書く。
+- 確かめの記録（Phase 4c の「仕様確認のみ」「誤検知」「直さない（理由を確認済み）」）: スレッドがある指摘はそのスレッドへの返信に、無い指摘は PR の会話欄に元の書き込みの URL を付けて、`レビュー役の確かめ: <判定>／<根拠>／<見た head>／<確かめた会話と子分の ID>` と書く。子分でなければ子分の ID は「なし」、ID を出せない AI は確かめた日時を書く。
 
 **Step 3 — Report.** `投稿済み: [<TAG>] <1 行 title> — <thread URL>` を1件ずつ。最後に件数と `投稿済み一覧:` の番号付き本文。
 
@@ -1577,9 +1599,9 @@ Before posting, run the bot-finding refresh whose canonical procedure is in 2d. 
 
    もう1つの例外は公開リポジトリ。Phase 3e のとおり、画像の行の後に次の行を足す（件数は投稿の直前に取り直す）。
    ```markdown
-   未解決 N 件。解決するまでマージしない。
+   未解決・未対応 N 件。解決するまでマージしない。
    ```
-   Devin Review か CodeRabbit の未解決スレッドが1件以上の時だけ書く。当てはまらなければ足さない。
+   2d の「未解決・未対応の数（N）」が1以上の時だけ書く。当てはまらなければ足さない。
 3. **Post**: 先に 4a の Step 0（head の再確認）を行う。head が動いていたら、Step 0 のとおり Phase 2（2d の相互確認を含む）・Phase 3・Phase 3e・4a-build を新しい head の diff でやり直す。新しい Phase 3e が Approve ならこの手順へ戻り、Approve 以外ならその枝へ進む。`POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `event: APPROVE` and `body: <approve_body>`. SUGGEST 以下の指摘のうち新規コメントにするものは、同じ呼び出しの `comments[]` に載せる（形式は 4a-post の Common payload）。ボットの未解決スレッドと重なるものは `comments[]` に入れず、4a-post の返信 API で別に送る。自分の PR など `APPROVE` が使えない時は `COMMENT`。この時だけ、画像のすぐ下に結論の行（`must 0 件・should 0 件。自分の PR のため承認は出さない`。自分の PR でない時は `must 0 件・should 0 件。` の後に、承認を使えない理由を書く）を1行足す。`COMMENT` の body が空になる時は `Approve として投稿できないため、コメントで確認しました。` を入れる。
 4. **Confirm**: 4a-post の Post-post verification を同じように行い、report the PR URL and re-display the body verbatim.
 
@@ -1607,7 +1629,8 @@ For every unresolved thread, every resolved bot thread, and every bot finding wr
 - コード変更を伴わない返信は、作者でないレビュー役が、仕様の根拠（Issue・設計・依頼者の決定）と、現物が返信どおり仕様であることを確かめた時だけ「仕様確認のみ」とする。実害が無い・影響が小さいという理由だけでは未対応から外さない。
 - 作者でないレビュー役が、現物で誤りだと確かめた指摘は「誤検知」とし、未対応から外す。
 - 不具合でもセキュリティでもない指摘は、作者が直さない理由を返信していて、作者でないレビュー役がその理由を読んで認めた時だけ「直さない（理由を確認済み）」とし、未対応から外す。
-- bot の指摘も同じ扱いで、resolve 済みでも外さない。現物が変わっていないのに、作者でないレビュー役が確かめた記録（上の3つの判定のどれかと、その根拠）が無ければ「未対応」。作者とレビュー役は login が同じ事があるので、`resolvedBy` でなく記録の文で見分ける（書式は 4a の Step 2）。bot が古い head を見て出した指摘は、現在の head で再確認して落とす。
+- bot の指摘も同じ扱いで、resolve 済みでも外さない。現物が変わっていないのに、作者でないレビュー役が確かめた記録（上の3つの判定のどれかと、その根拠）が無ければ「未対応」。記録の書式は 4a の Step 2。bot が古い head を見て出した指摘は、現在の head で再確認して落とす。
+- 作者とレビュー役の login が同じ時は、記録を手がかりにするだけで、証拠にしない。`resolvedBy` も記録の書式も書き手を分けず、ID も自分で書く物なので、まねできる。記録があっても、今回のレビュー役が今の head の現物で確かめ直すまで「未対応」とする。子分の ID が「なし」で会話の ID が作者の物（commit の `Claude-Session:` など）と同じ記録は、作者が書いた物とみなす。作者の会話そのものは、レビュー役として確かめない。後から記録を読むだけでは、作者が書いたかどうかは見分けられない。
 - マージ可否は `mergeable` の一語で答えない。GitHub の値とローカルの `git merge-tree` を両方見て、
   食い違ったらその食い違いを報告する。GitHub 側の計算は stale になる。
 

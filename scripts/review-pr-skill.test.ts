@@ -1,4 +1,8 @@
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 
 const SKILL = '.agents/skills/review-pr/SKILL.md'
@@ -250,7 +254,7 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     has('resolve 済みでも Phase 4c の決め方で「未対応」になる bot のスレッド')
     has('every resolved bot thread, and every bot finding written only in a review body or a conversation comment')
     has('resolve 済みでも外さない')
-    has('`resolvedBy` でなく記録の文で見分ける')
+    has('login が同じ時は、記録を手がかりにするだけで、証拠にしない')
     has('指摘は「誤検知」とし、未対応から外す')
     has('/ 仕様確認のみ / 誤検知 / 直さない（理由を確認済み） |')
     has('不具合とセキュリティの指摘は直して「修正しました」と返信してください')
@@ -266,7 +270,7 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     // 不具合でない指摘の出口と、確かめの記録の置き場と書式
     has('作者でないレビュー役がその理由を読んで認めた時だけ「直さない（理由を確認済み）」とし、未対応から外す')
     has('確かめた記録（上の3つの判定のどれかと、その根拠）')
-    has('無い指摘は PR の会話欄に元の書き込みの URL を付けて、`レビュー役の確かめ: <判定>／<根拠>／<見た head>` と書く')
+    has('無い指摘は PR の会話欄に元の書き込みの URL を付けて、`レビュー役の確かめ: <判定>／<根拠>／<見た head>／<確かめた会話と子分の ID>` と書く')
     has('`レビュー役の確かめ:` の書き込み）を作者の動きに数えない')
     has('指摘が無い bot の書き込みは表に載せない')
     has('If a bot finding arrived after the last cross-review refresh')
@@ -281,5 +285,91 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
         readFileSync(`.agents/skills/review-pr/${file}`, 'utf8'),
       )
     }
+  })
+})
+
+describe('review-pr skill の bot の指摘の数え方', () => {
+  const body = readFileSync(SKILL, 'utf8')
+  const has = (phrase: string) => expect(body, phrase).toContain(phrase)
+
+  it('数える対象は全部の bot で、Approve の本文にも同じ数を書く', () => {
+    has('未解決・未対応の数（N）')
+    has('レビュー本文か会話欄だけの bot の指摘で「未対応」の物')
+    has('未解決・未対応 N 件。解決するまでマージしない。')
+    expect(body).not.toContain('この2者')
+    expect(body).not.toContain('Devin Review か CodeRabbit の未解決スレッド')
+    expect(body).not.toContain('For Devin Review and CodeRabbit')
+  })
+
+  it('reviewThreads の問い合わせはページを送り、返信まで取る', () => {
+    has('gh api graphql --paginate')
+    has('reviewThreads(first:100, after:$endCursor)')
+    has('pageInfo { hasNextPage endCursor }')
+    has('comments(first:100) { totalCount')
+    has('`coderabbitai[bot]`')
+  })
+
+  it('同じ login の記録はまねできると書き、今の head で確かめ直す', () => {
+    has('ID も自分で書く物なので、まねできる')
+    has('今回のレビュー役が今の head の現物で確かめ直すまで「未対応」')
+  })
+})
+
+describe('review-pr skill の取得の道具', () => {
+  const ASSETS = resolve('.agents/skills/review-pr/assets')
+
+  // 本物の GitHub に触れないように、PATH の先頭へ偽の gh を置いて流す
+  const run = (script: string, args: string[], prBody: string, failIssue = false) => {
+    const dir = mkdtempSync(join(tmpdir(), 'review-pr-'))
+    const fake = `#!/usr/bin/env node
+const a = process.argv.slice(2)
+const out = (v) => process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v))
+const repo = a[a.indexOf('--repo') + 1]
+if (a[0] === 'pr' && a[1] === 'view') out({ title: 't', body: ${JSON.stringify(prBody)}, headRefOid: 'x', closingIssuesReferences: [] })
+else if (a[0] === 'issue') {
+  if (${failIssue}) process.exit(1)
+  out({ number: Number(a[2]), title: 'title of ' + repo, body: '', state: 'OPEN' })
+} else if (a[0] === 'api') out(a.includes('--jq') ? '' : [])
+`
+    writeFileSync(join(dir, 'gh'), fake)
+    chmodSync(join(dir, 'gh'), 0o755)
+    const result = spawnSync('bash', [join(ASSETS, script), ...args, ...(script.startsWith('spec') ? [join(dir, 'out')] : [])], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ''}` },
+    })
+    rmSync(dir, { recursive: true, force: true })
+    return result
+  }
+
+  it('owner/repo#番号 の短い形を linked issue に数え、URL の断片は数えない', () => {
+    const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs o/other#88\n（o/third#5）\nこの PR は o/r#1')
+    expect(result.stdout).toContain('o/other#88 — title of o/other')
+    expect(result.stdout).toContain('o/third#5 — title of o/third')
+    expect(result.stdout).toContain('linked issues: 2 件')
+    const url = run('spec-fetch-coverage.sh', ['o/r', '1'], 'https://example.com/a/b#1')
+    expect(url.stdout).toContain('linked issues: 0 件')
+  })
+
+  it('別の repo の同じ番号の Issue は上書きし合わない', () => {
+    const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs o/one#7 o/two#7')
+    expect(result.stdout).toContain('o/one#7 — title of o/one')
+    expect(result.stdout).toContain('o/two#7 — title of o/two')
+  })
+
+  it('取れなかった linked issue は抜けとして出す', () => {
+    const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs o/other#88', true)
+    expect(result.status).toBe(3)
+    expect(result.stdout).toContain('o/other#88 | ❌ 取得できず')
+  })
+
+  it('分母を全部出せた時は、読む物があっても 0 で終わる', () => {
+    const result = run('coverage-denominator.sh', ['o/r', '1'], 'Refs o/other#88')
+    expect(result.stdout).toContain('紐づくIssue: o/other#88')
+    expect(result.status).toBe(0)
+  })
+
+  it('分母に取れない物がある時は 1 で終わる', () => {
+    const result = run('coverage-denominator.sh', ['o/r', '1'], 'Refs o/other#88', true)
+    expect(result.status).toBe(1)
   })
 })

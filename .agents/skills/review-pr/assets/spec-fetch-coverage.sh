@@ -47,6 +47,18 @@ for f in pr-conversation:会話コメント pr-inline:インラインコメン�
   add_row "PR $label" "read $n/$n" "✅ fetched"
 done
 
+# issue の URL と owner/repo#番号 の短い形の両方を拾う。短い形は直前の文字を見て URL の断片を外す
+issue_refs() {
+  local text; text=$(cat)
+  { grep -oE 'https://github\.com/[^/]+/[^/]+/issues/[0-9]+' <<<"$text" \
+      | sed -E 's#https://github.com/([^/]+)/([^/]+)/issues/([0-9]+)#\1/\2\#\3#'
+    grep -oE '(^|[^A-Za-z0-9_./#-])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' <<<"$text" \
+      | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+'
+  } | sort -u
+}
+# 別の repo の同じ番号が上書きし合わないよう、ファイル名に repo を入れる
+issue_file() { local r="${1%%\#*}"; printf '%s/issue-%s-%s' "$OUT" "${r//\//__}" "${1##*\#}"; }
+
 # --- recurse into every linked issue: body AND all comments ------------------
 # This is the step that was skipped. It is unconditional and paginated.
 mapfile -t ISSUES < <(jq -r '.closingIssuesReferences[]? | "\(.repository.owner.login)/\(.repository.name)#\(.number)"' "$pr_json")
@@ -58,11 +70,10 @@ mapfile -t ISSUES < <(jq -r '.closingIssuesReferences[]? | "\(.repository.owner.
 mapfile -t BODYISSUES < <( { jq -r .body "$pr_json"; \
     jq -r '.[].body // ""' "$OUT/pr-conversation.json" 2>/dev/null; \
     jq -r '.[].body // ""' "$OUT/pr-inline.json" 2>/dev/null; \
-    jq -r '.[].body // ""' "$OUT/pr-reviews.json" 2>/dev/null; } \
-  | grep -oE 'https://github\.com/[^/]+/[^/]+/issues/[0-9]+' \
-  | sed -E 's#https://github.com/([^/]+)/([^/]+)/issues/([0-9]+)#\1/\2\#\3#' | sort -u)
+    jq -r '.[].body // ""' "$OUT/pr-reviews.json" 2>/dev/null; } | issue_refs )
 
-declare -A SEEN
+declare -A SEEN FAILED
+SEEN["$REPO#$PR"]=1   # PR 自身への参照は linked issue に数えない
 ALLISSUES=()
 for i in "${ISSUES[@]}" "${BODYISSUES[@]}"; do
   [ -z "$i" ] && continue
@@ -76,27 +87,32 @@ for depth in 1 2; do
   next=()
   for ref in "${frontier[@]}"; do
     irepo="${ref%%\#*}"; inum="${ref##*\#}"
+    f=$(issue_file "$ref")
     gh issue view "$inum" --repo "$irepo" --json number,title,body,state \
-      > "$OUT/issue-$inum.json" 2>/dev/null || continue
+      > "$f.json" 2>/dev/null || { FAILED[$ref]=1; rm -f "$f.json"; continue; }
     gh api "repos/$irepo/issues/$inum/comments" --paginate \
-      > "$OUT/issue-$inum-comments.json" 2>/dev/null || echo '[]' > "$OUT/issue-$inum-comments.json"
+      > "$f-comments.json" 2>/dev/null || { FAILED[$ref]=1; rm -f "$f.json" "$f-comments.json"; continue; }
     while read -r sub; do
       [ -z "$sub" ] && continue
       [ -n "${SEEN[$sub]:-}" ] && continue
       SEEN[$sub]=1; ALLISSUES+=("$sub"); next+=("$sub")
-    done < <(jq -r '.body // ""' "$OUT/issue-$inum.json" \
-      | grep -oE 'https://github\.com/[^/]+/[^/]+/issues/[0-9]+' \
-      | sed -E 's#https://github.com/([^/]+)/([^/]+)/issues/([0-9]+)#\1/\2\#\3#' | sort -u)
+    done < <(jq -r '.body // ""' "$f.json" | issue_refs)
   done
   frontier=("${next[@]}")
   [ ${#frontier[@]} -eq 0 ] && break
 done
 
+gaps=0
 for ref in "${ALLISSUES[@]}"; do
-  inum="${ref##*\#}"
-  [ -f "$OUT/issue-$inum.json" ] || continue
-  t=$(jq -r .title "$OUT/issue-$inum.json")
-  n=$(jq 'length' "$OUT/issue-$inum-comments.json")
+  if [ -n "${FAILED[$ref]:-}" ]; then
+    add_row "linked issue" "$ref" "❌ 取得できず"
+    gaps=$((gaps+1))
+    continue
+  fi
+  f=$(issue_file "$ref")
+  [ -f "$f.json" ] || continue
+  t=$(jq -r .title "$f.json")
+  n=$(jq -s 'map(length) | add // 0' "$f-comments.json")
   add_row "linked issue (body)" "$ref — $t" "✅ fetched"
   add_row "linked issue (comments)" "$ref — read $n/$n" "✅ fetched"
 done
@@ -108,7 +124,6 @@ EXT=$(cat "$OUT"/*.json "$pr_json" 2>/dev/null \
   | grep -viE 'github\.com|githubusercontent|api\.github|vercel\.(com|sh)|vercel\.link|coderabbit|lgtmeow|storage\.googleapis|schema\.org|w3\.org' \
   | sed 's/[.,)]*$//' | sort -u)
 
-gaps=0
 while read -r u; do
   [ -z "$u" ] && continue
   case "$u" in
@@ -133,8 +148,8 @@ $TITLE  (head $HEAD)
 | source | URL / ID | status |
 |---|---|---|
 ${rows}
-linked issues: ${#ALLISSUES[@]} 件（本文＋コメント全件を取得済み・再帰は2階層で打ち止め）
-未取得の外部URL: $gaps 件
+linked issues: ${#ALLISSUES[@]} 件（再帰は2階層で打ち止め。取れなかった分は ❌ の行）
+未取得の項目: $gaps 件
 raw: $OUT
 
 Verdict: $VERDICT
