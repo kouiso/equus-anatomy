@@ -649,7 +649,7 @@ ${CLAUDE_SKILL_DIR}/assets/spec-fetch-coverage.sh <owner>/<repo> <pr-number>
 ```
 
 Its stdout **is** the coverage report — paste it verbatim. It resolves every linked issue
-(closingIssuesReferences **plus** issue URLs and `owner/repo#N` refs found in the PR body and in every comment, recursed
+(closingIssuesReferences **plus** issue URLs, `owner/repo#N` and `Refs #N` refs found in the PR body and in every comment, recursed
 2 levels; an issue it cannot fetch is a `❌` row), pulls each one's body and **all** its comments paginated, and lists every external URL
 it saw as `❌ 未取得`. Exit 0 = `ALL_FETCHED`, exit 3 = `GAPS_PRESENT` → Phase 1.5 is required.
 

@@ -47,13 +47,16 @@ for f in pr-conversation:会話コメント pr-inline:インラインコメン�
   add_row "PR $label" "read $n/$n" "✅ fetched"
 done
 
-# issue の URL と owner/repo#番号 の短い形の両方を拾う。短い形は直前の文字を見て URL の断片を外す
+# issue の URL、owner/repo#番号、Refs #番号 を拾う。番号だけの形は $1（書かれた場所の repo）の issue とする
+# owner/repo の形は直前の文字を見て URL の断片を外す
 issue_refs() {
   local text; text=$(cat)
   { grep -oE 'https://github\.com/[^/]+/[^/]+/issues/[0-9]+' <<<"$text" \
       | sed -E 's#https://github.com/([^/]+)/([^/]+)/issues/([0-9]+)#\1/\2\#\3#'
     grep -oE '(^|[^A-Za-z0-9_./#-])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' <<<"$text" \
       | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+'
+    grep -oiE '(^|[^A-Za-z0-9_])(refs?|close[sd]?|fix(es|ed)?|resolve[sd]?):? +#[0-9]+' <<<"$text" \
+      | grep -oE '[0-9]+$' | sed "s|^|$1#|"
   } | sort -u
 }
 # 別の repo の同じ番号が上書きし合わないよう、ファイル名に repo を入れる
@@ -70,7 +73,7 @@ mapfile -t ISSUES < <(jq -r '.closingIssuesReferences[]? | "\(.repository.owner.
 mapfile -t BODYISSUES < <( { jq -r .body "$pr_json"; \
     jq -r '.[].body // ""' "$OUT/pr-conversation.json" 2>/dev/null; \
     jq -r '.[].body // ""' "$OUT/pr-inline.json" 2>/dev/null; \
-    jq -r '.[].body // ""' "$OUT/pr-reviews.json" 2>/dev/null; } | issue_refs )
+    jq -r '.[].body // ""' "$OUT/pr-reviews.json" 2>/dev/null; } | issue_refs "$REPO" )
 
 declare -A SEEN FAILED
 SEEN["$REPO#$PR"]=1   # PR 自身への参照は linked issue に数えない
@@ -96,7 +99,7 @@ for depth in 1 2; do
       [ -z "$sub" ] && continue
       [ -n "${SEEN[$sub]:-}" ] && continue
       SEEN[$sub]=1; ALLISSUES+=("$sub"); next+=("$sub")
-    done < <(jq -r '.body // ""' "$f.json" | issue_refs)
+    done < <(jq -r '.body // ""' "$f.json" | issue_refs "$irepo")
   done
   frontier=("${next[@]}")
   [ ${#frontier[@]} -eq 0 ] && break
@@ -110,7 +113,11 @@ for ref in "${ALLISSUES[@]}"; do
     continue
   fi
   f=$(issue_file "$ref")
-  [ -f "$f.json" ] || continue
+  if [ ! -f "$f.json" ]; then
+    add_row "linked issue" "$ref" "❌ 未取得（2階層の先）"
+    gaps=$((gaps+1))
+    continue
+  fi
   t=$(jq -r .title "$f.json")
   n=$(jq -s 'map(length) | add // 0' "$f-comments.json")
   add_row "linked issue (body)" "$ref — $t" "✅ fetched"
@@ -119,9 +126,10 @@ done
 
 # --- every external URL seen anywhere, marked NOT fetched by default ---------
 # The model must close each of these in Phase 1.5 before Phase 2.
-EXT=$(cat "$OUT"/*.json "$pr_json" 2>/dev/null \
+# bot の App の紹介 URL と設定画面は仕様ではないので外す
+EXT=$(jq -c 'del(.. | objects | .performed_via_github_app)' "$OUT"/*.json 2>/dev/null \
   | grep -oE 'https?://[^"[:space:]\\)]+' \
-  | grep -viE 'github\.com|githubusercontent|api\.github|vercel\.(com|sh)|vercel\.link|coderabbit|lgtmeow|storage\.googleapis|schema\.org|w3\.org' \
+  | grep -viE 'github\.com|githubusercontent|api\.github|vercel\.(com|sh)|vercel\.link|coderabbit|lgtmeow|storage\.googleapis|schema\.org|w3\.org|chatgpt\.com/(codex/cloud/)?settings' \
   | sed 's/[.,)]*$//' | sort -u)
 
 while read -r u; do

@@ -319,7 +319,7 @@ describe('review-pr skill の取得の道具', () => {
   const ASSETS = resolve('.agents/skills/review-pr/assets')
 
   // 本物の GitHub に触れないように、PATH の先頭へ偽の gh を置いて流す
-  const run = (script: string, args: string[], prBody: string, failIssue = false) => {
+  const run = (script: string, args: string[], prBody: string, failIssue = false, chain: Record<string, string> = {}, comments: unknown[] = []) => {
     const dir = mkdtempSync(join(tmpdir(), 'review-pr-'))
     const fake = `#!/usr/bin/env node
 const a = process.argv.slice(2)
@@ -328,8 +328,8 @@ const repo = a[a.indexOf('--repo') + 1]
 if (a[0] === 'pr' && a[1] === 'view') out({ title: 't', body: ${JSON.stringify(prBody)}, headRefOid: 'x', closingIssuesReferences: [] })
 else if (a[0] === 'issue') {
   if (${failIssue}) process.exit(1)
-  out({ number: Number(a[2]), title: 'title of ' + repo, body: '', state: 'OPEN' })
-} else if (a[0] === 'api') out(a.includes('--jq') ? '' : [])
+  out({ number: Number(a[2]), title: 'title of ' + repo, body: ${JSON.stringify(chain)}[a[2]] ?? '', state: 'OPEN' })
+} else if (a[0] === 'api') out(a.includes('--jq') ? '' : a[1] === 'repos/o/r/issues/1/comments' ? ${JSON.stringify(comments)} : [])
 `
     writeFileSync(join(dir, 'gh'), fake)
     chmodSync(join(dir, 'gh'), 0o755)
@@ -360,6 +360,34 @@ else if (a[0] === 'issue') {
     const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs o/other#88', true)
     expect(result.status).toBe(3)
     expect(result.stdout).toContain('o/other#88 | ❌ 取得できず')
+  })
+
+  it('2階層の先で取らなかった linked issue は抜けとして出す', () => {
+    const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs o/a#1', false, { '1': 'o/b#2', '2': 'o/c#3' })
+    expect(result.status).toBe(3)
+    expect(result.stdout).toContain('o/c#3 | ❌ 未取得（2階層の先）')
+  })
+
+  it('番号だけの Refs #N は、書かれた場所の repo の issue として拾う', () => {
+    const spec = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs #351\nCloses: #352')
+    expect(spec.stdout).toContain('o/r#351 — title of o/r')
+    expect(spec.stdout).toContain('o/r#352 — title of o/r')
+    const nested = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs o/other#5', false, { '5': 'Refs #9' })
+    expect(nested.stdout).toContain('o/other#9 — title of o/other')
+    const denominator = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #351')
+    expect(denominator.stdout).toContain('紐づくIssue: o/r#351')
+  })
+
+  it('bot の設定画面の URL は未取得に数えず、ほかの外部 URL は数える', () => {
+    const bot = {
+      body: 'https://chatgpt.com/codex/cloud/settings/general https://chatgpt.com/settings/code-review',
+      performed_via_github_app: { external_url: 'https://www.chatgpt.com' },
+    }
+    const only = run('spec-fetch-coverage.sh', ['o/r', '1'], '本文', false, {}, [bot])
+    expect(only.stdout).toContain('未取得の項目: 0 件')
+    expect(only.status).toBe(0)
+    const other = run('spec-fetch-coverage.sh', ['o/r', '1'], 'https://chatgpt.com/share/abc', false, {}, [bot])
+    expect(other.stdout).toContain('未取得の項目: 1 件')
   })
 
   it('分母を全部出せた時は、読む物があっても 0 で終わる', () => {

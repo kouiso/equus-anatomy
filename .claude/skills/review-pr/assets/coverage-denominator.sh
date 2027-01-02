@@ -58,6 +58,10 @@ for PR in "$@"; do
       | grep -oE '(https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+|(^|[^A-Za-z0-9_./#-])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+)' \
       | grep -oE '(https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+)' \
       | sed -E 's|https?://github\.com/([^/]+/[^/]+)/issues/([0-9]+)|\1 \2|; s|^([^ #]+)#([0-9]+)$|\1 \2|'
+    # 番号だけの Refs #N は、この PR の repo の issue
+    printf '%s' "$body" \
+      | grep -oiE '(^|[^A-Za-z0-9_])(refs?|close[sd]?|fix(es|ed)?|resolve[sd]?):? +#[0-9]+' \
+      | grep -oE '[0-9]+$' | sed "s|^|$REPO |"
   } | sort -u | while read -r irepo inum; do
       [ -n "${irepo:-}" ] && [ -n "${inum:-}" ] || continue
       ib=$(gh issue view "$inum" --repo "$irepo" --json title,body 2>/dev/null) || {
