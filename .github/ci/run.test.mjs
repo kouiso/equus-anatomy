@@ -330,13 +330,13 @@ test('an unmasked or failure-hiding distribution is rejected', () => {
 test('deliver sends nothing on a dry run or when FAD already has a newer build', () => {
   const text = withoutComments(readWorkflow('deliver.yml'));
   const sends = text.slice(text.search(/^jobs:/m)).split(/^ {6}- /m).filter(x => /appdistribution:distribute|fad-release\.mjs|testflight_internal|play_internal/.test(x));
-  assert.equal(sends.length, 6);
+  assert.equal(sends.length, 8);
   // 確かめるだけの実行では、Apple 側に何も作らない
   assert.match(text, /^ +PROVISION: \$\{\{ inputs\.provision_ios == true && inputs\.dry_run != true \}\}$/m);
   assert.match(text, /^ +ALLOW_NEW_PROFILE: \$\{\{ \(inputs\.provision_ios == true \|\| inputs\.profile_only == true\) && inputs\.dry_run != true && github\.actor != 'github-actions\[bot\]' \}\}$/m);
   for (const step of sends) {
     const condition = step.match(/^ {8}if: (.*)$/m)?.[1] ?? '';
-    const compares = step.includes('fad-release.mjs'), only = step.includes('appdistribution:distribute') ? "== 'new'" : "!= 'newer'";
+    const compares = /fad-release\.mjs "/.test(step), only = /appdistribution:distribute|fad-release\.mjs confirm/.test(step) ? "== 'new'" : "!= 'newer'";
     assert.ok(condition.startsWith(`env.DRY_RUN != 'true'${compares ? '' : ` && steps.release.outputs.verdict ${only}`}`), step);
     assert.doesNotMatch(condition, /\|\|/);
   }
@@ -378,14 +378,19 @@ test('the values that decide when and what to deliver are fixed', () => {
   has('\n  AUTO_DELIVER: ${{ vars.AUTO_DELIVER }}\n');
   const jobs = jobsOf(text);
   // 同じ OS と配布先の配る job は、全部の実行で同じ列。queue: max が無いと、待っている job が後から来た job に黙って消される
-  for (const os of ['ios', 'android']) {
+  for (const [os, group] of [
+    ['ios', "deliver-ios${{ needs.preflight.outputs.dry_run == 'true' && format('-{0}', github.run_id) || '' }}"],
+    ['android', "deliver-android-${{ needs.preflight.outputs.dry_run == 'true' && github.run_id || inputs.target || 'prod' }}"],
+  ]) {
     const job = jobs.find(x => x.name === (os === 'ios' ? 'ios' : 'android-deliver')).text;
-    assert.ok(job.includes(`    concurrency:\n      group: deliver-${os}-\${{ needs.preflight.outputs.dry_run == 'true' && github.run_id || inputs.target || 'prod' }}\n      queue: max\n    runs-on:`), os);
+    assert.ok(job.includes(`    concurrency:\n      group: ${group}\n      queue: max\n    runs-on:`), os);
     // 比べた後は、すぐにアップロードする
     const steps = job.split(/^ {6}- /m), at = steps.findIndex(x => x.includes('fad-release.mjs'));
     assert.match(steps[at + 1], /^name: Distribute to Firebase App Distribution\n/);
+    // アップロードした後は、ほかの事をする前に届いたかを読み直す
+    assert.match(steps[at + 2], /^name: Confirm this build is the latest on FAD\n/);
   }
-  assert.equal(text.match(/concurrency:/g).length, 3);
+  assert.equal(text.match(/concurrency:/g).length, 4);
   assert.doesNotMatch(text, /^ +actions: /m);
   // 知らせる job は、ほかの全部の job の結果を見る
   const others = jobs.map(x => x.name).filter(x => x !== 'notify');
@@ -393,6 +398,23 @@ test('the values that decide when and what to deliver are fixed', () => {
   assert.deepEqual(needs.sort(), others.sort());
   // 前提の確認は、Google に入れなければ何も確かめられない
   assert.match(jobs.find(x => x.name === 'preflight').text, /^ {4}permissions:\n {6}contents: read\n {6}id-token: write\n {4}\w/m);
+});
+
+test('every job that can write to the certificate repository waits in one queue', () => {
+  const writers = [];
+  for (const file of readdirSync(workflows).filter(x => /\.ya?ml$/.test(x))) for (const { name, text } of jobsOf(withoutComments(readWorkflow(file)))) {
+    // 読むだけの match は重なってよい。書けるのは match_adhoc と、provision を渡す lane
+    if (!/fastlane\s+ios\s+match_adhoc|["(]provision:/.test(text)) continue;
+    writers.push(`${file}:${name}`);
+    const [, group, rest] = text.match(/^ {4}concurrency:\n {6}group: (.*)\n((?: {6}.*\n)+)/m) ?? [];
+    for (const target of ['prod', 'stg']) for (const run_id of [1, 2]) {
+      const value = group?.replace(/\$\{\{ (.*?) \}\}/g, (_, code) => vm.runInNewContext(code, { needs: { preflight: { outputs: { dry_run: 'false' } } }, inputs: { target }, github: { run_id, workflow: file }, format: (x, a) => x.replace('{0}', a) }));
+      assert.equal(value, 'deliver-ios', `${file}:${name}`);
+    }
+    // queue: max が無いと、待っている実行が後から来た実行に消される
+    assert.match(rest, /^ {6}queue: max$/m);
+  }
+  assert.deepEqual(writers.sort(), ['deliver.yml:ios', 'deliver.yml:ios-profile', 'ios-testflight.yml:ios']);
 });
 
 test('a PR that changes a delivery script runs the dry run', () => {
@@ -644,6 +666,7 @@ function runScript(t, script, { env = {}, gh = 'exit 1', git = 'exit 1' }) {
 // deliver.yml の配る step を、FAD と GitHub だけ偽物に替えて動かす。main の履歴は A → B → C、X は A から枝分かれ
 const sha = Object.fromEntries([...'ABCX'].map((x, i) => [x, String(i + 1).repeat(40)]));
 const parents = { A: 'A', B: 'AB', C: 'ABC', X: 'AX' };
+let clock = 1000;
 function world(t) {
   const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'equus-world-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -653,6 +676,8 @@ function world(t) {
   writeFileSync(path.join(dir, 'fetch.mjs'), `
 import fs from 'node:fs'
 const sha = ${JSON.stringify(sha)}, parents = ${JSON.stringify(parents)}, name = x => Object.keys(sha).find(k => sha[k] === x)
+const later = setTimeout
+globalThis.setTimeout = (go, ms, ...rest) => later(go, 0, ...rest)
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(String(input)), w = JSON.parse(fs.readFileSync(${JSON.stringify(file)}, 'utf8')), reply = (status, body) => new Response(JSON.stringify(body), { status })
   if (w.status[url.host]) return reply(w.status[url.host], {})
@@ -662,27 +687,34 @@ globalThis.fetch = async (input, init = {}) => {
     return reply(200, { status: base === head ? 'identical' : parents[head].includes(base) ? 'ahead' : parents[base].includes(head) ? 'behind' : 'diverged' })
   }
   if (init.method === 'POST') { w.shared.push(url.pathname.match(/releases\\/(.*):distribute/)[1]); fs.writeFileSync(${JSON.stringify(file)}, JSON.stringify(w)); return reply(200, {}) }
+  if (init.method === 'PATCH') { const r = [...w.ios, ...w.android].find(x => url.pathname.endsWith(x.name)); r.releaseNotes = JSON.parse(init.body).releaseNotes; fs.writeFileSync(${JSON.stringify(file)}, JSON.stringify(w)); return reply(200, {}) }
+  if (w.lag > 0 && w.stale) { w.lag--; fs.writeFileSync(${JSON.stringify(file)}, JSON.stringify(w)); return reply(200, { releases: w.stale }) }
   return reply(200, { releases: w[url.pathname.includes(':ios:') ? 'ios' : 'android'] })
 }`);
-  // upload → リリースノート → 宛先の順。CRASH があれば、ノートを書く前に落ちる
+  // upload → リリースノート → 宛先の順。CRASH があれば、ノートを書く前に落ちる。
+  // 実物と同じで、中身が同じファイルなら新しいリリースを作らず、ノートと宛先だけを直して 0 で終わる
   writeFileSync(path.join(dir, 'npx'), `#!${process.execPath}
 const fs = require('fs'), a = process.argv, of = x => a[a.indexOf(x) + 1], f = ${JSON.stringify(file)}, w = JSON.parse(fs.readFileSync(f, 'utf8'))
-const os = of('--app').includes(':ios:') ? 'ios' : 'android', id = os + (w[os].length + 1)
-w[os].unshift({ name: 'projects/1/apps/x/releases/' + id, releaseNotes: w.crash ? undefined : { text: of('--release-notes') } })
+const os = of('--app').includes(':ios:') ? 'ios' : 'android', build = process.env.TEST_BUILD
+if (w.lag) w.stale = structuredClone(w[os])
+let release = w[os].find(x => x.file && x.file === process.env.TEST_FILE)
+const id = release ? release.name.split('/').at(-1) : os + (w[os].length + 1)
+if (!release) w[os].unshift(release = { name: 'projects/1/apps/x/releases/' + id, buildVersion: build, file: process.env.TEST_FILE })
+release.releaseNotes = w.crash ? undefined : { text: of('--release-notes') }
 if (!w.crash) w.shared.push(id)
 fs.writeFileSync(f, JSON.stringify(w)); process.exit(w.crash ? 1 : 0)
 `, { mode: 0o755 });
   const all = withoutComments(readWorkflow('deliver.yml'));
   /** 1つの job の配る step を、止まる所（確かめの後）で2つに分けて返す */
-  const job = (name, commit, { event = 'workflow_dispatch', actor = 'owner', run = 10, attempt = 1, AUTO_DELIVER = '', platform = event === 'push' ? undefined : 'both', provision_ios, target = 'prod' } = {}) => {
+  const job = (name, commit, { event = 'workflow_dispatch', actor = 'owner', run = 10, attempt = 1, AUTO_DELIVER = '', platform = event === 'push' ? undefined : 'both', provision_ios, target = 'prod', build = String(++clock) } = {}) => {
     const text = jobsOf(all).find(x => x.name === name).text;
     const inputs = event === 'push' ? {} : { platform, provision_ios, target }, github = { sha: sha[commit], run_id: run, run_attempt: attempt, event_name: event, actor, ref: 'refs/heads/main', token: 't' };
     const app = os => ({ [`${os}_app`]: `1:1:${os}:a`, [`${os}_group`]: `g-${os}`, [`${os}_id`]: 'id' });
-    const needs = { preflight: { outputs: { dry_run: 'false', ...app('ios'), ...app('android') } } };
-    const steps = { google: { outputs: { access_token: 't' } } }, env = { TARGET: target, AUTO_DELIVER, DRY_RUN: 'false', TO_STORES: 'false', RELEASE_NOTES: 'x', DELIVERY_KEY: provision_ios ? `${sha[commit]}/${run}` : sha[commit] };
+    const needs = { android: { outputs: { version_code: build } }, preflight: { outputs: { dry_run: 'false', ...app('ios'), ...app('android') } } };
+    const steps = { google: { outputs: { access_token: 't' } }, ipa: { outputs: { build } } }, env = { TARGET: target, AUTO_DELIVER, DRY_RUN: 'false', TO_STORES: 'false', RELEASE_NOTES: 'x', DELIVERY_KEY: provision_ios ? `${sha[commit]}/${run}` : sha[commit] };
     const value = code => vm.runInNewContext(code.replace(/needs\.([\w-]+)/g, "needs['$1']"), { inputs, github, needs, steps, env, format: (x, ...a) => x.replace(/\{(\d)\}/g, (_, n) => a[n]) });
     const fill = x => x.replace(/\$\{\{ (.*?) \}\}/g, (_, code) => value(code) ?? '');
-    const todo = text.split(/^ {6}- /m).slice(1).filter(x => /^ {8}id: (release|delivered)$|^name: Distribute to Firebase/m.test(x));
+    const todo = text.split(/^ {6}- /m).slice(1).filter(x => /^ {8}id: (release|delivered)$|^name: (Distribute to Firebase|Confirm this build)/m.test(x));
     let status = 0, log = '';
     const go = list => { for (const step of list) {
       const id = step.match(/^ {8}id: (.*)$/m)?.[1] ?? 'none', when = step.match(/^ {8}if: (.*)$/m)?.[1];
@@ -693,7 +725,7 @@ fs.writeFileSync(f, JSON.stringify(w)); process.exit(w.crash ? 1 : 0)
       writeFileSync(output, ''); writeFileSync(summary, '');
       const r = spawnSync('bash', ['-e', '-c', fill(code[1]?.replace(/^ {10}/gm, '') ?? code[2])], { cwd: source, encoding: 'utf8', env: {
         PATH: `${dir}:${path.dirname(process.execPath)}:${process.env.PATH}`, NODE_OPTIONS: `--import=${path.join(dir, 'fetch.mjs')}`, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary,
-        GITHUB_REPOSITORY: 'o/r', GITHUB_REF: github.ref, GITHUB_EVENT_NAME: event, GITHUB_ACTOR: actor, GITHUB_RUN_NUMBER: String(run), FAD_ACCESS_TOKEN: 't', EXPECTED_ID: 'id', ...env, ...own } });
+        GITHUB_REPOSITORY: 'o/r', GITHUB_REF: github.ref, GITHUB_EVENT_NAME: event, GITHUB_ACTOR: actor, GITHUB_RUN_NUMBER: String(run), FAD_ACCESS_TOKEN: 't', EXPECTED_ID: 'id', TEST_BUILD: build, TEST_FILE: `${commit}${build}`, ...env, ...own } });
       status = r.status; log += r.stdout + r.stderr + readFileSync(summary, 'utf8');
       for (const line of readFileSync(output, 'utf8').split('\n').filter(Boolean)) steps[id].outputs[line.split('=')[0]] = line.slice(line.indexOf('=') + 1);
     } };
@@ -747,7 +779,7 @@ test('4. nothing gets in between the check and the upload', t => {
 
 // 上の4つのほかの並び。FAD の最新の物と、流す実行の組で決まる
 test('the newest build on FAD decides, whoever started the run', t => {
-  const release = (commit, name = commit) => ({ name: `projects/1/apps/x/releases/${name}`, releaseNotes: { text: `x\n\ncommit: ${commit.replace(/^[A-Z]/, x => sha[x])}` } });
+  const release = (commit, run) => ({ name: `projects/1/apps/x/releases/${commit}`, buildVersion: '1', releaseNotes: { text: `x\n\n${run ? `run: ${run}\n` : ''}commit: ${commit.replace(/^[A-Z]/, x => sha[x])}` } });
   const mute = { name: 'projects/1/apps/x/releases/mute' };
   const quotes = { ...mute, releaseNotes: { text: `commit: ${sha.A}\n\n手で上げた` } };
   for (const name of both) for (const [event, attempt, AUTO_DELIVER] of [['workflow_dispatch', 1, ''], ['push', 1, 'true'], ['push', 2, '']]) {
@@ -772,7 +804,10 @@ test('the newest build on FAD decides, whoever started the run', t => {
       [[release('X')], 'B', 'X', 1, []],
       [[release('9'.repeat(40))], 'B', '読めない', 1, []],
       // 検証用は、main に入る前の枝からも流す
-      [[release('X')], 'B', 'B', 0, ['new'], { target: 'stg' }],
+      [[release('X', 9)], 'B', 'B', 0, ['new'], { target: 'stg' }],
+      // 後から流した別の枝が最新なら、先に流した実行は乗らない。流した順が分からない時も
+      [[release('X', 11)], 'B', 'X', 1, [], { target: 'stg' }],
+      [[release('X')], 'B', 'X', 1, [], { target: 'stg' }],
       [[release('C')], 'B', 'C', 0, ['C'], { target: 'stg' }],
     ]) {
       const w = world(t), target = osOf(name), label = JSON.stringify([name, event, attempt, list.map(x => x.name), commit, options]);
@@ -783,6 +818,74 @@ test('the newest build on FAD decides, whoever started the run', t => {
       // 配らない時は、訳を残す
       if (status || shared[0] !== 'new') assert.match(r.log, status ? /::error::.*配らない/ : /配っていない（FAD に|新しく作っていない（/, label);
     }
+  }
+});
+
+test('an APK whose number is lower than the latest on FAD is never delivered', t => {
+  const numbers = (w, os) => w.read()[os].map(x => x.buildVersion);
+  for (const provision_ios of [undefined, true]) for (const [first, second, target] of [['A', 'B', 'prod'], ['X', 'B', 'stg'], ...(provision_ios ? [['B', 'B', 'prod']] : [])]) {
+    const w = world(t), go = (commit, run, build) => w.run('android-deliver', commit, { run, build, target, provision_ios });
+    assert.equal(go(first, 10, '200').status, 0);
+    const r = go(second, 11, '100');
+    assert.equal(r.status, 1);
+    assert.deepEqual(numbers(w, 'android'), ['200']);
+    assert.match(r.log, /::error::.*（100）.*（200）.*直し方.*「全部の job を再実行」/);
+    // 直し方のとおり、番号を付け直せば届く
+    assert.equal(go(second, 11, '201').status, 0);
+    assert.deepEqual(numbers(w, 'android'), ['201', '200']);
+  }
+  // 文字の並びではなく数で比べる。同じ番号は上書きできる。iOS は番号の小さい版も入る
+  for (const [name, before, after, status] of [['android-deliver', '99', '100', 0], ['android-deliver', '100', '100', 0], ['android-deliver', '100', '', 1], ['ios', '200', '100', 0]]) {
+    const w = world(t);
+    w.run(name, 'A', { build: before });
+    assert.equal(w.run(name, 'B', { build: after }).status, status, `${name} ${before} ${after}`);
+  }
+});
+
+test('on stg, a run from before a rebase never lands on top of the newer one', t => {
+  for (const name of both) {
+    const os = osOf(name), stg = { target: 'stg' };
+    // X を rebase した物が B。X の実行は、再実行でもビルドが遅れただけでも番号が小さい
+    for (const attempt of [1, 2]) {
+      const w = world(t);
+      assert.equal(w.run(name, 'B', { run: 11, ...stg }).status, 0);
+      const r = w.run(name, 'X', { run: 10, attempt, ...stg });
+      assert.deepEqual([r.status, w.latest(os)], [1, 'B'], name);
+      assert.match(r.log, /::error::.*直し方/);
+      // 別の枝をわざと配る時は、新しく流す
+      assert.equal(w.run(name, 'X', { run: 12, ...stg }).status, 0);
+      assert.equal(w.latest(os), 'X');
+    }
+    // B をもう一度流した後は、その間に流した X も乗らない
+    const w = world(t);
+    w.run(name, 'B', { run: 11, ...stg });
+    assert.match(w.run(name, 'B', { run: 13, ...stg }).log, /新しく作っていない/);
+    assert.deepEqual([w.run(name, 'X', { run: 12, ...stg }).status, w.latest(os)], [1, 'B']);
+    assert.match(w.read()[os][0].releaseNotes.text, /^x\n\nrun: 13\ncommit: \d{40}$/);
+  }
+});
+
+test('a delivery is green only after its own commit and number became the latest on FAD', t => {
+  for (const name of both) {
+    const os = osOf(name);
+    // 前に上げた物と全く同じファイルだと、CLI は成功で終わるが、最新は X のまま
+    const w = world(t);
+    w.run(name, 'B', { run: 10, build: '100', target: 'stg' });
+    w.run(name, 'X', { run: 11, build: '100', target: 'stg' });
+    const r = w.run(name, 'B', { run: 12, build: '100', target: 'stg' });
+    assert.deepEqual([r.status, r.settled, r.delivered, w.latest(os)], [1, undefined, undefined, 'X'], name);
+    assert.match(r.log, /::error::.*FAD の最新になっていない/);
+    // 番号だけが違う時も赤
+    const other = world(t), job = other.job(name, 'A', { build: '100' });
+    job.check();
+    other.set({ [os]: [{ name: 'projects/1/apps/x/releases/z', buildVersion: '101', file: 'A100' }] });
+    job.send();
+    assert.equal(job.result().status, 1, name);
+    // 一覧への反映が少し遅れるだけなら緑
+    const late = world(t);
+    late.run(name, 'A');
+    late.set({ lag: 3 });
+    assert.equal(late.run(name, 'B').status, 0, name);
   }
 });
 

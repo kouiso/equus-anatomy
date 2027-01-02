@@ -51,7 +51,9 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 90
     concurrency:
-      group: ${{ github.workflow }}-ios
+      # 証明書リポジトリへ同時に書かないように、deliver.yml の iOS と同じ列に並べる
+      group: deliver-ios
+      queue: max
       # アップロード中に次の dispatch で殺されると ASC 側に中途半端なビルドが残るので殺さない
       cancel-in-progress: false
     steps:

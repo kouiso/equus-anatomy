@@ -1,6 +1,6 @@
 {
   "deliver.yml:ios": {
-    "66fff62eb5cebdd5": "steps より前",
+    "ac95c21f4f82e5d6": "steps より前",
     "64139ab25b100f10": "actions/checkout",
     "47977655a02abc86": "pnpm/action-setup",
     "0c76a626b312cc11": "actions/setup-node",
@@ -10,16 +10,17 @@
     "cf8042fcbecb1a1a": "ruby/setup-ruby",
     "e292a4cc6f3caf16": "Setup match deploy key",
     "8b5d43f93c227a35": "Archive once, export for FAD and TestFlight",
-    "20aa119350edcf9b": "Verify IPA signature",
+    "bf20d39a7d3e9381": "Verify IPA signature",
     "fa104733537ec79e": "google-github-actions/auth",
     "1f77ead7599817e5": "Compare with the latest release on FAD",
-    "fb44fdf6f1a9c0e2": "Distribute to Firebase App Distribution",
+    "d1c82ee1ebb74913": "Distribute to Firebase App Distribution",
+    "adbd4d53d0dd016a": "Confirm this build is the latest on FAD",
     "d50d06d18f40c7a2": "Mark the FAD delivery as done",
     "10d645f98877d7d9": "Note the devices in the delivered IPA",
     "b30771483f4121ac": "Send to TestFlight (internal testers)"
   },
   "deliver.yml:ios-profile": {
-    "6ca215d7000b7c23": "steps より前",
+    "8e410e1bbf194523": "steps より前",
     "64139ab25b100f10": "actions/checkout",
     "cf8042fcbecb1a1a": "ruby/setup-ruby",
     "e292a4cc6f3caf16": "Setup match deploy key",
@@ -31,14 +32,15 @@
     "312b0c0a86472092": "actions/setup-node",
     "82dc84d7cc181d57": "equus-android${{ env.TARGET == 'stg' && '-stg' || '' }}-release.apk",
     "fa104733537ec79e": "google-github-actions/auth",
-    "1fd77860a3fac34e": "Compare with the latest release on FAD",
-    "9328e398cbbaf922": "Distribute to Firebase App Distribution",
+    "b3a535239e624222": "Compare with the latest release on FAD",
+    "efd7898182a8f7d1": "Distribute to Firebase App Distribution",
+    "da7fa92a0ccad6b6": "Confirm this build is the latest on FAD",
     "7922ceb947ef7f02": "equus-android-release.aab",
     "fa1c23c5cda38805": "ruby/setup-ruby",
     "3381d9d0f62c0180": "Send AAB to Google Play (internal track)"
   },
   "ios-testflight.yml:ios": {
-    "46720381c4d61ed9": "steps より前",
+    "847e79691f274ff7": "steps より前",
     "46a9c10ac643c6d6": "actions/checkout",
     "47977655a02abc86": "pnpm/action-setup",
     "0c76a626b312cc11": "actions/setup-node",
@@ -66,7 +68,7 @@
   },
   "files": {
     "fastlane/Fastfile": "81e11421a722ca0d",
-    "scripts/fad-release.mjs": "3cf86df0fde60ddc",
+    "scripts/fad-release.mjs": "a2e5184878c50add",
     "scripts/fad-devices.sh": "c1f9450fb058076c"
   }
 }

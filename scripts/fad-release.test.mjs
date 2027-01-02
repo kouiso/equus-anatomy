@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { decide, keyOf } from './fad-release.mjs'
+import { decide, keyOf, runOf } from './fad-release.mjs'
 
 // 並びごとの結果は .github/ci/run.test.mjs が、deliver.yml の step をそのまま動かして確かめる。ここでは窓口との話し方を見る
 const A = 'a'.repeat(40)
@@ -13,6 +13,11 @@ test('目印は最後の行だけから読む', () => {
   assert.equal(keyOf(note(`commit: ${A}\n\ncommit: ${B}/99`)), `${B}/99`)
   for (const text of ['', `${A} の直し`, `commit: ${A}\n\nx`, `commit: ${A.slice(1)}`, `commit: ${A}/`, `> commit: ${A}`]) assert.equal(keyOf(note(text)), undefined, text)
   assert.equal(keyOf({ name: 'd' }), undefined)
+})
+
+test('実行の番号は目印のすぐ上の行だけから読む', () => {
+  assert.equal(runOf(note(`x\n\nrun: 12\ncommit: ${A}`)), 12)
+  for (const text of ['', `commit: ${A}`, `run: 12\n\ncommit: ${A}`, `run: 12\nx\ncommit: ${A}`, `run: \ncommit: ${A}`]) assert.ok(Number.isNaN(runOf(note(text))), text)
 })
 
 test('FAD の最新の1つを読み、GitHub には FAD の token を渡さない', async () => {

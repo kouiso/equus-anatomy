@@ -16,7 +16,8 @@ run-name: ${{ inputs.device_digest && format('Deliver (device sync {0})', inputs
 # 古い版が最後に残らないための決まり:
 # - 配ってよいかは、アップロードの直前に FAD の最新のリリースと自分のコミットを比べて決める（scripts/fad-release.mjs）。
 #   最新の方が新しければ配らずに緑、どちらが新しいか決められなければ配らずに赤で終わる
-# - 同じ OS と配布先の配る job は1列に並び、1つずつ動く。比べてからアップロードするまでに、ほかの実行は割り込めない。
+# - 配った直後に FAD の最新を読み直し、自分のコミットと番号になっていなければ赤で終わる
+# - 同じ OS と配布先の配る job は1列に並び（iOS は配布先も分けない）、1つずつ動く。比べてからアップロードするまでに、ほかの実行は割り込めない。
 #   queue: max を外すと、待っている job が後から来た job に黙って取り消される
 #
 # 確かめる前に届かないための決まり:
@@ -276,6 +277,9 @@ jobs:
     if: >-
       inputs.profile_only == true && needs.preflight.outputs.dry_run != 'true' &&
       needs.preflight.outputs.allowed == 'true' && needs.preflight.outputs.ios_ready == 'true'
+    concurrency:
+      group: deliver-ios
+      queue: max
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -420,8 +424,10 @@ jobs:
       needs.preflight.outputs.allowed == 'true' && needs.preflight.outputs.ios_ready == 'true' &&
       (needs.android.result == 'success' || inputs.platform == 'ios' ||
       (needs.preflight.outputs.dry_run == 'true' && needs.android.result == 'skipped'))
+    # 証明書リポジトリへ書く job（ios-profile・この job・ios-testflight.yml）は全部この1列に並べる。
+    # 同時に書くと、後の push が断られても match は成功で終わり、profile が残らない
     concurrency:
-      group: deliver-ios-${{ needs.preflight.outputs.dry_run == 'true' && github.run_id || inputs.target || 'prod' }}
+      group: deliver-ios${{ needs.preflight.outputs.dry_run == 'true' && format('-{0}', github.run_id) || '' }}
       queue: max
     runs-on: macos-latest
     timeout-minutes: 60
@@ -511,6 +517,7 @@ jobs:
 
       # IPA を job の外に出さない
       - name: Verify IPA signature
+        id: ipa
         run: |
           DIR=$(mktemp -d)
           unzip -q build/ios/equus-anatomy.ipa -d "$DIR"
@@ -518,6 +525,8 @@ jobs:
           [ -n "$APP" ] || { echo "IPA の中にアプリが無い"; exit 1; }
           codesign --verify --deep --strict "$APP"
           ACTUAL=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
+          BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
           rm -rf "$DIR"
           [ "$ACTUAL" = "$EXPECTED_ID" ] || { echo "IPA の bundle id=$ACTUAL が期待値 $EXPECTED_ID と不一致"; exit 1; }
           echo "- iOS: \`$EXPECTED_ID\` の IPA を作り、署名を確かめた" >> "$GITHUB_STEP_SUMMARY"
@@ -552,8 +561,16 @@ jobs:
           npx -y firebase-tools@14.16.0 appdistribution:distribute build/ios/equus-anatomy.ipa \
             --app "$FAD_APP" \
             --groups "$FAD_GROUP" \
-            --release-notes "$(printf '%s\n\ncommit: %s' "$RELEASE_NOTES" "$DELIVERY_KEY")" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
+            --release-notes "$(printf '%s\n\nrun: %s\ncommit: %s' "$RELEASE_NOTES" "$GITHUB_RUN_NUMBER" "$DELIVERY_KEY")" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
           echo "- Firebase App Distribution: 配布した（\`$EXPECTED_ID\` → \`$FAD_GROUP\`）" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Confirm this build is the latest on FAD
+        if: env.DRY_RUN != 'true' && steps.release.outputs.verdict == 'new'
+        env:
+          FAD_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          FAD_APP: ${{ needs.preflight.outputs.ios_app }}
+          BUILD: ${{ steps.ipa.outputs.build }}
+        run: node scripts/fad-release.mjs confirm "$FAD_APP" "$DELIVERY_KEY" "$BUILD"
 
       # この後の TestFlight で落ちても、Android を FAD へ配れるように、ここで印を出す。
       # settled は FAD の iOS がこのコミットか、それより新しい事。delivered は、このコミットが届いた事
@@ -636,7 +653,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FAD_APP: ${{ needs.preflight.outputs.android_app }}
           FAD_GROUP: ${{ needs.preflight.outputs.android_group }}
-        run: node scripts/fad-release.mjs "$FAD_APP" "$FAD_GROUP" "$DELIVERY_KEY"
+          VERSION_CODE: ${{ needs.android.outputs.version_code }}
+        run: node scripts/fad-release.mjs "$FAD_APP" "$FAD_GROUP" "$DELIVERY_KEY" "$VERSION_CODE"
 
       - name: Distribute to Firebase App Distribution
         if: env.DRY_RUN != 'true' && steps.release.outputs.verdict == 'new'
@@ -649,8 +667,16 @@ jobs:
           npx -y firebase-tools@14.16.0 appdistribution:distribute dist/app-release.apk \
             --app "$FAD_APP" \
             --groups "$FAD_GROUP" \
-            --release-notes "$(printf '%s\n\ncommit: %s' "$RELEASE_NOTES" "$DELIVERY_KEY")" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
+            --release-notes "$(printf '%s\n\nrun: %s\ncommit: %s' "$RELEASE_NOTES" "$GITHUB_RUN_NUMBER" "$DELIVERY_KEY")" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
           echo "- Firebase App Distribution: 配布した（\`$EXPECTED_ID\` → \`$FAD_GROUP\`）" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Confirm this build is the latest on FAD
+        if: env.DRY_RUN != 'true' && steps.release.outputs.verdict == 'new'
+        env:
+          FAD_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          FAD_APP: ${{ needs.preflight.outputs.android_app }}
+          BUILD: ${{ needs.android.outputs.version_code }}
+        run: node scripts/fad-release.mjs confirm "$FAD_APP" "$DELIVERY_KEY" "$BUILD"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: env.DRY_RUN != 'true' && steps.release.outputs.verdict != 'newer' && env.TO_STORES == 'true'
