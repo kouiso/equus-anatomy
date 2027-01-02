@@ -247,15 +247,7 @@ jobs:
           set -euo pipefail
           mkdir -p .device-sync
           f=".device-sync/fad_devices.txt"
-          printf 'Device ID\tDevice Name\tDevice Platform\n' > "$f"
-          # testers の一覧（v1）に端末は載らない。UDID を返すのはこの窓口だけ
-          # jq の型の誤りの文は入力の値を引くので、stderr は捨てて決まった文を出す
-          if ! curl -fsS -H "Authorization: Bearer $FAD_ACCESS_TOKEN" \
-            "https://firebaseappdistribution.googleapis.com/v1alpha/projects/$FAD_PROJECT_NUMBER/testers:udids" \
-            | jq -r '.testerUdids[]? | select(.udid) | [.udid, (.name // "ios"), (.platform // "ios")] | @tsv' 2>/dev/null >> "$f"; then
-            echo "::error::FAD の端末の一覧を読めない" >&2
-            exit 1
-          fi
+          bash scripts/fad-devices.sh list "$f"
           n=$(grep -v '^Device ID' "$f" | grep -c '[^[:space:]]' || true)
           if [ "$n" -gt 0 ]; then
             # 登録済みの端末は飛ばし、新しい端末だけが登録される。
@@ -286,10 +278,7 @@ jobs:
           echo "devices=$n"
           # cache には端末の一覧の鍵付きハッシュだけを置く
           if [ "$n" -gt 0 ]; then
-            digest=$(python3 -c 'import hashlib, hmac, os, sys
-          key = os.environ.get("ASC_KEY_P8") or sys.exit("ASC_KEY_P8 is empty")
-          data = b"fad-devices-v2\n" + open(sys.argv[1], "rb").read()
-          print(hmac.new(key.encode(), data, hashlib.sha256).hexdigest())' "$f")
+            digest=$(bash scripts/fad-devices.sh digest "$f")
             printf '%s\n' "$digest" > .device-sync/devices.hmac
             echo "digest=$digest" >> "$GITHUB_OUTPUT"
           fi

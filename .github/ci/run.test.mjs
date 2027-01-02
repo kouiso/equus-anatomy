@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -197,7 +197,7 @@ const digestOf = piece => createHash('sha256').update(piece.trimEnd()).digest('h
 // 落ちたら、その step が IPA を外へ送らず残さない事を差分で見てから、表示された指紋に替える
 const { files: allowedFiles, ...allowedPieces } = JSON.parse(readFileSync(path.join(source, '.github/ci/ipa-steps.json'), 'utf8'));
 // IPA ができた後に動くファイル。step が同じでも、中身が変われば外へ送れる
-const ipaFiles = ['fastlane/Fastfile', 'scripts/deliver-current.sh', 'scripts/fad-release.mjs'];
+const ipaFiles = ['fastlane/Fastfile', 'scripts/deliver-current.sh', 'scripts/fad-release.mjs', 'scripts/fad-devices.sh'];
 // どの job でも、外に残してよい path はこれだけ
 const keptPaths = [
   'playwright-report', 'test-results',
@@ -548,9 +548,61 @@ test('the device list is remembered only after iOS was delivered', () => {
   const record = jobsOf(deliver).find(x => x.name === 'record-devices').text;
   assert.match(record, /needs\.ios\.outputs\.delivered == 'true'/);
   // 保存する側と探す側で、キーと path が揃っている
-  assert.match(record, /key: fad-devices-v2-\$\{\{ inputs\.device_digest \}\}/);
+  assert.match(record, /key: fad-devices-v2-\$\{\{ inputs\.device_digest \|\| needs\.ios\.outputs\.device_digest \}\}/);
+  assert.match(record, /DIGEST: \$\{\{ inputs\.device_digest \|\| needs\.ios\.outputs\.device_digest \}\}/);
   assert.match(sync, /key: fad-devices-v2-\$\{\{ steps\.devices\.outputs\.digest \}\}/);
   for (const text of [sync, record]) assert.match(text, /path: \.device-sync\/devices\.hmac/);
+});
+
+test('after a delivery by a person, the device check delivers only when a device was added', t => {
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'equus-devices-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  symlinkSync(path.join(source, 'scripts'), path.join(dir, 'scripts'));
+  for (const [name, body] of Object.entries({ curl: 'cat "$FAD"', bundle: 'exit 0', unzip: 'cat "$PROFILE"', security: 'cat "$4"' })) writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const bash = (code, fad, profile = []) => {
+    writeFileSync(path.join(dir, 'fad.json'), JSON.stringify({ testerUdids: fad.map(([udid, name]) => ({ udid, name })) }));
+    writeFileSync(path.join(dir, 'profile'), `<?xml version="1.0"?><plist version="1.0"><dict><key>ProvisionedDevices</key><array>${profile.map(x => `<string>${x}</string>`).join('')}</array></dict></plist>`);
+    for (const name of ['output', 'summary']) writeFileSync(path.join(dir, name), '');
+    const r = spawnSync('bash', ['-e', '-c', code], { cwd: dir, encoding: 'utf8', env: {
+      PATH: `${dir}:${process.env.PATH}`, FAD: path.join(dir, 'fad.json'), PROFILE: path.join(dir, 'profile'), FAD_ACCESS_TOKEN: 'x', FAD_PROJECT_NUMBER: '1', ASC_KEY_P8: 'k', TEAM_ID: 'T',
+      GITHUB_OUTPUT: path.join(dir, 'output'), GITHUB_STEP_SUMMARY: path.join(dir, 'summary') } });
+    assert.equal(r.status, 0, r.stderr);
+    for (const [udid] of fad) assert.ok(!(r.stdout + r.stderr).includes(udid));
+    return Object.fromEntries(readFileSync(path.join(dir, 'output'), 'utf8').split('\n').filter(Boolean).map(x => x.split('=')));
+  };
+  // 配布と端末の確認の step を、そのまま動かす
+  const deliver = (fad, profile) => bash(readWorkflow('deliver.yml').match(/run: (bash scripts\/fad-devices\.sh delivered .*)/)[1], fad, profile).digest;
+  const condition = readWorkflow('ios-device-sync.yml').match(/name: Trigger iOS rebuild & redistribute\n +if: (.*)/)[1].replace('outputs.cache-hit', 'outputs.hit');
+  const delivers = (saved, fad) => {
+    const outputs = bash(`${runOf('ios-device-sync.yml', 'Register FAD device UDIDs to Apple Developer Portal')}\n${runOf('ios-device-sync.yml', 'Count registered devices')}`, fad);
+    return Boolean(vm.runInNewContext(condition, { steps: { devices: { outputs }, cache: { outputs: { hit: String(saved === outputs.digest) } } }, github: { event_name: 'schedule' }, inputs: {} }));
+  };
+  const a = ['a1', 'A'], b = ['b2', 'B'], c = ['c3', 'C'];
+  const saved = deliver([a, b], ['A1', 'b2', 'z9']);
+  assert.match(saved, /^[0-9a-f]{64}$/);
+  assert.equal(delivers(saved, [a, b]), false);
+  // 名前や並び順だけの違いは、新しい端末ではない
+  assert.equal(delivers(saved, [['b2', 'B2'], a]), false);
+  assert.equal(delivers(saved, [a, b, c]), true);
+  // IPA に入っていない端末があれば覚えないので、次の確認が配る
+  const missed = deliver([a, b, c], ['a1', 'b2']);
+  assert.equal(missed, undefined);
+  assert.equal(delivers(missed, [a, b, c]), true);
+
+  // 届いた時だけ読み、届いた時だけ保存する
+  const step = readWorkflow('deliver.yml').split(/^ {6}- /m).find(x => x.startsWith('name: Note the devices'));
+  const notes = (delivered, reused, TARGET = 'prod', device_digest = '') => vm.runInNewContext(step.match(/^ {8}if: (.*)$/m)[1], { steps: { delivered: { outputs: { delivered } }, release: { outputs: { reused } } }, env: { TARGET }, inputs: { device_digest } });
+  assert.equal(notes('true', 'false'), true);
+  for (const args of [[undefined, 'false'], ['true', 'true'], ['true', 'false', 'stg'], ['true', 'false', 'prod', 'd']]) assert.equal(notes(...args), false, String(args));
+  assert.match(step, /^ {8}continue-on-error: true$/m);
+  const records = (outputs, inputs = {}, ref = 'refs/heads/main') => jobRuns('record-devices', { inputs: { device_digest: '', ...inputs }, github: { ref }, needs: { ios: { outputs } } });
+  assert.equal(records({ delivered: 'true', device_digest: 'd' }), true);
+  assert.equal(records({ delivered: 'true', device_digest: '' }), false);
+  assert.equal(records({ delivered: '', device_digest: 'd' }), false);
+  assert.equal(records({ delivered: 'true', device_digest: 'd' }, {}, 'refs/heads/x'), false);
+  assert.equal(records({ delivered: 'true', device_digest: '' }, { device_digest: 'd', provision_ios: true }), true);
+  assert.equal(records({ delivered: 'true', device_digest: '' }, { device_digest: 'd' }), false);
+  assert.match(readWorkflow('deliver.yml'), /^ {6}device_digest: \$\{\{ steps\.devices\.outputs\.digest \}\}$/m);
 });
 
 // 偽の gh・git を置いて、配布の前の確かめを実際に動かす

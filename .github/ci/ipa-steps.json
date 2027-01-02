@@ -1,6 +1,6 @@
 {
   "deliver.yml:ios": {
-    "17655c9924e11147": "steps より前",
+    "7c45a793e0226206": "steps より前",
     "64139ab25b100f10": "actions/checkout",
     "47977655a02abc86": "pnpm/action-setup",
     "0c76a626b312cc11": "actions/setup-node",
@@ -15,7 +15,8 @@
     "83d68305f3baa326": "google-github-actions/auth",
     "fdb884a527865773": "Reuse the release of the same commit",
     "a7c4ed413b7ec771": "Distribute to Firebase App Distribution",
-    "f0bd418acdca0c0d": "Mark the FAD delivery as done",
+    "fd41ca5872dd72b0": "Mark the FAD delivery as done",
+    "da0c0fadaa95ceb9": "Note the devices in the delivered IPA",
     "e566321e80c06a4b": "Send to TestFlight (internal testers)"
   },
   "deliver.yml:ios-profile": {
@@ -68,6 +69,7 @@
   "files": {
     "fastlane/Fastfile": "81e11421a722ca0d",
     "scripts/deliver-current.sh": "4c4db39cd6d564d0",
-    "scripts/fad-release.mjs": "51750cc2b13f3214"
+    "scripts/fad-release.mjs": "51750cc2b13f3214",
+    "scripts/fad-devices.sh": "c1f9450fb058076c"
   }
 }

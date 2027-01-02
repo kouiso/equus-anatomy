@@ -59,6 +59,7 @@ on:
       - scripts/fad-target.mjs
       - scripts/fad-app.mjs
       - scripts/fad-release.mjs
+      - scripts/fad-devices.sh
       - scripts/build-number.sh
       - .github/ci/run.mjs
   workflow_dispatch:
@@ -420,6 +421,7 @@ jobs:
       id-token: write
     outputs:
       delivered: ${{ steps.delivered.outputs.delivered }}
+      device_digest: ${{ steps.devices.outputs.digest }}
     env:
       EXPECTED_ID: ${{ needs.preflight.outputs.ios_id }}
     steps:
@@ -553,6 +555,18 @@ jobs:
         if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
         run: echo 'delivered=true' >> "$GITHUB_OUTPUT"
 
+      # 端末の確認が起動した物ではない配布でも、入った端末を覚える。覚えないと、次の端末の確認が、新しい端末が無くても iOS だけを配り直す。
+      # 同じコミットのリリースを使い回した時は、届いているのが今作った IPA ではないので覚えない。落ちても配布は続ける
+      - name: Note the devices in the delivered IPA
+        id: devices
+        if: steps.delivered.outputs.delivered == 'true' && steps.release.outputs.reused == 'false' && env.TARGET == 'prod' && inputs.device_digest == ''
+        continue-on-error: true
+        env:
+          FAD_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          FAD_PROJECT_NUMBER: '318538396032'
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: bash scripts/fad-devices.sh delivered build/ios/equus-anatomy.ipa
+
       - name: Send to TestFlight (internal testers)
         if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && env.TO_STORES == 'true' && hashFiles('build/ios/equus-anatomy-appstore.ipa') != ''
         env:
@@ -666,15 +680,15 @@ jobs:
     name: 届けた端末の一覧を覚える
     needs: ios
     if: >-
-      !cancelled() && github.ref == 'refs/heads/main' && inputs.device_digest != '' &&
-      inputs.provision_ios == true && needs.ios.outputs.delivered == 'true'
+      !cancelled() && github.ref == 'refs/heads/main' && needs.ios.outputs.delivered == 'true' &&
+      (needs.ios.outputs.device_digest != '' || (inputs.device_digest != '' && inputs.provision_ios == true))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
       - name: Write the digest
         env:
-          DIGEST: ${{ inputs.device_digest }}
+          DIGEST: ${{ inputs.device_digest || needs.ios.outputs.device_digest }}
         run: |
           [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::device_digest の形が違う"; exit 1; }
           mkdir -p .device-sync
@@ -682,7 +696,7 @@ jobs:
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .device-sync/devices.hmac
-          key: fad-devices-v2-${{ inputs.device_digest }}
+          key: fad-devices-v2-${{ inputs.device_digest || needs.ios.outputs.device_digest }}
 
   notify:
     name: 失敗を知らせる
