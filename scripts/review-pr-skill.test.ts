@@ -288,6 +288,13 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(readFileSync('.claude/skills/review-pr/SKILL.md', 'utf8')).toBe(text)
   })
 
+  it('Approve の枝でも、投稿の前に確かめの記録を送る', () => {
+    const text = readFileSync('.agents/skills/review-pr/SKILL.md', 'utf8')
+    const approve = text.slice(text.indexOf('#### Phase 4b'), text.indexOf('### Phase 4c'))
+    expect(approve).toContain('4a の Step 2 の「確かめの記録」')
+    expect(approve).toContain('送ってから「未解決・未対応の数（N）」を数え直し')
+  })
+
   it('.claude 側の写しは SKILL.md と assets も正本と同じ', () => {
     const files = ['SKILL.md', 'assets/coverage-denominator.sh', 'assets/spec-fetch-coverage.sh']
     for (const file of files) {
@@ -358,6 +365,9 @@ if (a[0] === 'pr' && a[1] === 'view') out({ title: 't', body: ${JSON.stringify(p
 else if (a[0] === 'issue') {
   if (${failIssue}) process.exit(1)
   out({ number: Number(a[2]), title: 'title of ' + repo, body: ${JSON.stringify(chain)}[a[2]] ?? '', state: 'OPEN' })
+} else if (a[0] === 'api' && jqAt < 0 && a[1] in ${JSON.stringify(pages)}) {
+  // 本物の gh の --paginate と同じように、ページの配列を続けて出す
+  for (const page of ${JSON.stringify(pages)}[a[1]]) out(page)
 } else if (a[0] === 'api') {
   // 本物の gh と同じように、--jq の式はページごとに流す
   if (jqAt >= 0) for (const page of ${JSON.stringify(pages)}[a[1]] ?? [[]]) out(require('node:child_process').execFileSync('jq', ['-rc', a[jqAt + 1]], { input: JSON.stringify(page), encoding: 'utf8' }))
@@ -428,6 +438,41 @@ else if (a[0] === 'issue') {
   it('Issue の本文の 親 PBI: #N を linked issue に数える', () => {
     const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs #5', false, { '5': '親 PBI: #185' })
     expect(result.stdout).toContain('o/r#185 — title of o/r')
+  })
+
+  it('CSS の transparent #123 は親 Issue に数えず、親 と Parent の番号は拾う', () => {
+    const css = run('spec-fetch-coverage.sh', ['o/r', '1'], 'border-color: transparent #123;')
+    expect(css.stdout).toContain('linked issues: 0 件')
+    const parents = run('spec-fetch-coverage.sh', ['o/r', '1'], 'この親 #9\n(Parent: #7)\nparent #8')
+    for (const n of [7, 8, 9]) expect(parents.stdout).toContain(`o/r#${n} — title of`)
+    const denominator = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #5', false, { '5': 'border-color: transparent #123;' })
+    expect(denominator.stdout).not.toContain('o/r#123')
+  })
+
+  it('linked issue のコメントだけに書いた参照も追う', () => {
+    const pages = { 'repos/o/r/issues/5/comments': [[{ body: '本文' }], [{ body: 'Refs #7' }]] }
+    const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs #5', false, {}, [], {}, {}, pages)
+    expect(result.stdout).toContain('o/r#7 — title of o/r')
+    const deeper = { ...pages, 'repos/o/r/issues/7/comments': [[{ body: 'Refs #8' }]] }
+    const gap = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs #5', false, {}, [], {}, {}, deeper)
+    expect(gap.stdout).toContain('| linked issue | o/r#8 | ❌ 未取得（2階層の先） |')
+    expect(gap.status).toBe(3)
+  })
+
+  it('同じ行で Issue の URL の後に並んだ番号も拾う', () => {
+    const line = 'Refs https://github.com/o/a/issues/1 #2, https://github.com/o/b/issues/3#issuecomment-9 #4\nParent: https://github.com/o/c/issues/6 #8'
+    const expected = ['o/a#1', 'o/r#2', 'o/b#3', 'o/r#4', 'o/c#6', 'o/r#8']
+    const spec = run('spec-fetch-coverage.sh', ['o/r', '1'], line)
+    const denominator = run('coverage-denominator.sh', ['o/r', '1'], line.split('\n')[0] ?? '')
+    for (const ref of expected) expect(spec.stdout).toContain(`${ref} — title of`)
+    for (const ref of expected.slice(0, 4)) expect(denominator.stdout).toContain(`紐づくIssue: ${ref} `)
+    const linked = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs #5', false, { '5': line })
+    const parents = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #5', false, { '5': line })
+    for (const ref of expected) {
+      expect(linked.stdout).toContain(`${ref} — title of`)
+      expect(parents.stdout).toContain(`親Issue: ${ref} `)
+    }
+    expect(parents.stdout).not.toContain('#issuecomment')
   })
 
   it('分母の親 Issue も、並んだ番号を全部数える', () => {

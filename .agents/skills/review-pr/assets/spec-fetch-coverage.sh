@@ -61,14 +61,16 @@ done
 # owner/repo の形は直前の文字を見て URL の断片を外す
 issue_refs() {
   local text num='([[:alnum:]_.-]+/[[:alnum:]_.-]+)?#[0-9]+'
+  # 並びの途中の Issue URL を飛ばさないと、その後ろの番号が落ちる
+  local item="(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+(#issuecomment-[0-9]+)?|$num)"
   text=$(cat)
   { grep -oE 'https://github\.com/[^/]+/[^/]+/issues/[0-9]+' <<<"$text" \
       | sed -E 's#https://github.com/([^/]+)/([^/]+)/issues/([0-9]+)#\1/\2\#\3#'
     grep -oE '(^|[^A-Za-z0-9_./#-])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' <<<"$text" \
       | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+'
-    { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$num(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$num)*" <<<"$text"
+    { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$text"
       grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<<"$text"
-      grep -oiE "(Parent|親)[^0-9#]{0,8}$num(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$num)*" <<<"$text"
+      grep -oiE "((^|[^A-Za-z])Parent|親)[^0-9#]{0,8}$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$text"
     } | grep -oE "$num" | sed "s|^#|$1#|"
   } | sort -u
 }
@@ -113,7 +115,7 @@ for depth in 1 2; do
       [ -z "$sub" ] && continue
       [ -n "${SEEN[$sub]:-}" ] && continue
       SEEN[$sub]=1; ALLISSUES+=("$sub"); next+=("$sub")
-    done < <(jq -r '.body // ""' "$f.json" | issue_refs "$irepo")
+    done < <( { jq -r '.body // ""' "$f.json"; bodies "$f-comments.json"; } | issue_refs "$irepo" )
   done
   frontier=("${next[@]}")
   [ ${#frontier[@]} -eq 0 ] && break

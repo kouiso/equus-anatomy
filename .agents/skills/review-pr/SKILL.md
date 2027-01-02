@@ -1606,7 +1606,7 @@ Before posting, run the bot-finding refresh whose canonical procedure is in 2d. 
    ```markdown
    未解決・未対応 N 件。解決するまでマージしない。
    ```
-3. **Post**: 先に 4a の Step 0（head の再確認）を行う。head が動いていたら、Step 0 のとおり Phase 2（2d の相互確認を含む）・Phase 3・Phase 3e・4a-build を新しい head の diff でやり直す。新しい Phase 3e が Approve ならこの手順へ戻り、Approve 以外ならその枝へ進む。`POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `event: APPROVE` and `body: <approve_body>`. SUGGEST 以下の指摘のうち新規コメントにするものは、同じ呼び出しの `comments[]` に載せる（形式は 4a-post の Common payload）。ボットの未解決スレッドと重なるものは `comments[]` に入れず、4a-post の返信 API で別に送る。自分の PR など `APPROVE` が使えない時は `COMMENT`。この時だけ、画像のすぐ下に結論の行（`must 0 件・should 0 件。自分の PR のため承認は出さない`。自分の PR でない時は `must 0 件・should 0 件。` の後に、承認を使えない理由を書く）を1行足す。`COMMENT` の body が空になる時は `Approve として投稿できないため、コメントで確認しました。` を入れる。
+3. **Post**: 先に 4a の Step 0（head の再確認）を行う。head が動いていたら、Step 0 のとおり Phase 2（2d の相互確認を含む）・Phase 3・Phase 3e・4a-build を新しい head の diff でやり直す。新しい Phase 3e が Approve ならこの手順へ戻り、Approve 以外ならその枝へ進む。4a の Step 2 の「確かめの記録」がある回は、送ってから「未解決・未対応の数（N）」を数え直し、本文の件数の行を合わせる。その後で投稿する。`POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `event: APPROVE` and `body: <approve_body>`. SUGGEST 以下の指摘のうち新規コメントにするものは、同じ呼び出しの `comments[]` に載せる（形式は 4a-post の Common payload）。ボットの未解決スレッドと重なるものは `comments[]` に入れず、4a-post の返信 API で別に送る。自分の PR など `APPROVE` が使えない時は `COMMENT`。この時だけ、画像のすぐ下に結論の行（`must 0 件・should 0 件。自分の PR のため承認は出さない`。自分の PR でない時は `must 0 件・should 0 件。` の後に、承認を使えない理由を書く）を1行足す。`COMMENT` の body が空になる時は `Approve として投稿できないため、コメントで確認しました。` を入れる。
 4. **Confirm**: 4a-post の Post-post verification を同じように行い、report the PR URL and re-display the body verbatim.
 
 **Prohibited in 4b**:

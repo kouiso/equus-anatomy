@@ -26,8 +26,10 @@ count(){
 # Closes #1 #2 で拾うのは #1 だけ。GitHub も番号ごとに閉じる語が要るので、そろえる
 keyword_refs() {
   local text num='([[:alnum:]_.-]+/[[:alnum:]_.-]+)?#[0-9]+'
+  # 並びの途中の Issue URL を飛ばさないと、その後ろの番号が落ちる
+  local item="(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+(#issuecomment-[0-9]+)?|$num)"
   text=$(cat)
-  { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$num(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$num)*" <<<"$text"
+  { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$text"
     grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<<"$text"
   } | grep -oE "$num" | sed "s|^#|$1#|"
 }
@@ -80,7 +82,8 @@ for PR in "$@"; do
       # Issue 本文が参照する親 Issue（Refs: / #NNNN / URL）も分母に入れる。別の repo の番号は repo ごと持つ
       pnum='([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+'
       purl='https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+'
-      printf '%s' "$ib" | jq -r '.body // ""' | grep -oE "(Refs?|Parent|親)[^0-9]{0,8}$pnum(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$pnum)*|$purl" \
+      pitem="($purl(#issuecomment-[0-9]+)?|$pnum)"
+      printf '%s' "$ib" | jq -r '.body // ""' | grep -oE "(Refs?|Parent|親)[^0-9]{0,8}$pitem(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$pitem)*|$purl" \
         | grep -oE "$purl|$pnum" | sed -E "s|https?://github\.com/([^/]+/[^/]+)/issues/|\1#|; s|^#|$irepo#|" | sort -u | while read -r p; do
             [ "$p" = "$irepo#$inum" ] && continue
             pn=$(count "repos/${p%%\#*}/issues/${p##*\#}/comments") || fail
