@@ -1,6 +1,6 @@
 {
   "deliver.yml:ios": {
-    "7c45a793e0226206": "steps より前",
+    "66fff62eb5cebdd5": "steps より前",
     "64139ab25b100f10": "actions/checkout",
     "47977655a02abc86": "pnpm/action-setup",
     "0c76a626b312cc11": "actions/setup-node",
@@ -11,34 +11,31 @@
     "e292a4cc6f3caf16": "Setup match deploy key",
     "8b5d43f93c227a35": "Archive once, export for FAD and TestFlight",
     "20aa119350edcf9b": "Verify IPA signature",
-    "e6608d6c01887821": "Stop if a newer delivery exists",
-    "83d68305f3baa326": "google-github-actions/auth",
-    "fdb884a527865773": "Reuse the release of the same commit",
-    "a7c4ed413b7ec771": "Distribute to Firebase App Distribution",
-    "fd41ca5872dd72b0": "Mark the FAD delivery as done",
-    "da0c0fadaa95ceb9": "Note the devices in the delivered IPA",
-    "e566321e80c06a4b": "Send to TestFlight (internal testers)"
+    "fa104733537ec79e": "google-github-actions/auth",
+    "1f77ead7599817e5": "Compare with the latest release on FAD",
+    "fb44fdf6f1a9c0e2": "Distribute to Firebase App Distribution",
+    "d50d06d18f40c7a2": "Mark the FAD delivery as done",
+    "10d645f98877d7d9": "Note the devices in the delivered IPA",
+    "b30771483f4121ac": "Send to TestFlight (internal testers)"
   },
   "deliver.yml:ios-profile": {
-    "3c62358e6ba0e047": "steps より前",
+    "6ca215d7000b7c23": "steps より前",
     "64139ab25b100f10": "actions/checkout",
     "cf8042fcbecb1a1a": "ruby/setup-ruby",
     "e292a4cc6f3caf16": "Setup match deploy key",
     "08404e832492ca0a": "Create the AdHoc profile only"
   },
   "deliver.yml:android-deliver": {
-    "64601332600a3ec3": "steps より前",
+    "36771817fe7fcfb3": "steps より前",
     "64139ab25b100f10": "actions/checkout",
-    "f610ee329fa726e2": "actions/setup-node",
-    "552be52a3eeaf8a7": "Stop if a newer delivery exists",
-    "5cefdb73c02ad34d": "equus-android${{ env.TARGET == 'stg' && '-stg' || '' }}-release.apk",
-    "83d68305f3baa326": "google-github-actions/auth",
-    "76cfb0a63d609aae": "Reuse the release of the same commit",
-    "cb32815c3e9febb2": "Distribute to Firebase App Distribution",
-    "3440a29e40ad15d4": "Mark the FAD delivery as done",
-    "b0ac621c62da2c5e": "equus-android-release.aab",
-    "cf32593b5602e16c": "ruby/setup-ruby",
-    "15cbaf61de8e9be4": "Send AAB to Google Play (internal track)"
+    "312b0c0a86472092": "actions/setup-node",
+    "82dc84d7cc181d57": "equus-android${{ env.TARGET == 'stg' && '-stg' || '' }}-release.apk",
+    "fa104733537ec79e": "google-github-actions/auth",
+    "1fd77860a3fac34e": "Compare with the latest release on FAD",
+    "9328e398cbbaf922": "Distribute to Firebase App Distribution",
+    "7922ceb947ef7f02": "equus-android-release.aab",
+    "fa1c23c5cda38805": "ruby/setup-ruby",
+    "3381d9d0f62c0180": "Send AAB to Google Play (internal track)"
   },
   "ios-testflight.yml:ios": {
     "46720381c4d61ed9": "steps より前",
@@ -69,8 +66,7 @@
   },
   "files": {
     "fastlane/Fastfile": "81e11421a722ca0d",
-    "scripts/deliver-current.sh": "d8e13de25f7291c3",
-    "scripts/fad-release.mjs": "51750cc2b13f3214",
+    "scripts/fad-release.mjs": "3cf86df0fde60ddc",
     "scripts/fad-devices.sh": "c1f9450fb058076c"
   }
 }

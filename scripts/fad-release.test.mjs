@@ -1,52 +1,39 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { markerLine, pickRelease, reuseRelease } from './fad-release.mjs'
+import { decide, keyOf } from './fad-release.mjs'
 
-const app = '1:123:android:abc'
-const release = (name, text) => ({ name, releaseNotes: { text } })
-function fakeFetch(pages) {
+// 並びごとの結果は .github/ci/run.test.mjs が、deliver.yml の step をそのまま動かして確かめる。ここでは窓口との話し方を見る
+const A = 'a'.repeat(40)
+const B = 'b'.repeat(40)
+const note = (text) => ({ name: 'projects/123/apps/x/releases/r', releaseNotes: { text } })
+
+test('目印は最後の行だけから読む', () => {
+  assert.equal(keyOf(note(`x\n\ncommit: ${A}\n`)), A)
+  assert.equal(keyOf(note(`commit: ${A}\n\ncommit: ${B}/99`)), `${B}/99`)
+  for (const text of ['', `${A} の直し`, `commit: ${A}\n\nx`, `commit: ${A.slice(1)}`, `commit: ${A}/`, `> commit: ${A}`]) assert.equal(keyOf(note(text)), undefined, text)
+  assert.equal(keyOf({ name: 'd' }), undefined)
+})
+
+test('FAD の最新の1つを読み、GitHub には FAD の token を渡さない', async () => {
   const calls = []
+  const answers = [{ releases: [note(`commit: ${B}`)] }, { status: 'behind' }, {}]
   const fetchImpl = async (url, init) => {
-    calls.push({ url: String(url), method: init.method ?? 'GET', body: init.body })
-    return { ok: true, json: async () => (init.method === 'POST' ? {} : pages.shift()) }
+    calls.push({ url: new URL(String(url)), method: init.method ?? 'GET', body: init.body, auth: init.headers.Authorization })
+    return { ok: true, json: async () => answers.shift() }
   }
-  return { calls, fetchImpl }
-}
-
-test('最後の行の目印が同じリリースだけを選ぶ', () => {
-  const list = [release('a', 'sha1 の直し'), release('q', `${markerLine('sha1')}\n\n${markerLine('sha2')}`), release('c', `x\n\n${markerLine('sha1')}\n`)]
-  assert.equal(pickRelease(list, 'sha1').name, 'c')
-  assert.equal(pickRelease(list, 'sha'), undefined)
-  assert.equal(pickRelease([{ name: 'd' }], 'sha1'), undefined)
-})
-
-test('端末を足した配布も同じコミットと見て新しい方を選び、端末を足す実行は自分の物だけを選ぶ', () => {
-  const list = [release('synced', `x\n\n${markerLine('sha1/99')}`), release('first', `x\n\n${markerLine('sha1')}`)]
-  assert.equal(pickRelease(list, 'sha1').name, 'synced')
-  assert.equal(pickRelease(list.toReversed(), 'sha1').name, 'first')
-  assert.equal(pickRelease(list, 'sha1/99').name, 'synced')
-  assert.equal(pickRelease(list, 'sha1/98'), undefined)
-})
-
-test('次のページにある同じコミットも見つけ、宛先だけを付け直す', async () => {
-  const { calls, fetchImpl } = fakeFetch([
-    { releases: [release('a', 'x')], nextPageToken: 'p2' },
-    { releases: [release('projects/123/apps/x/releases/r', markerLine('sha1'))] },
-  ])
-  assert.equal(await reuseRelease({ app, group: 'g', key: 'sha1', token: 't', fetchImpl }), true)
-  assert.match(calls[0].url, /\/projects\/123\/apps\/1:123:android:abc\/releases\?/)
-  assert.match(calls[1].url, /pageToken=p2/)
-  // 新しい順に並べるので、最初に見つけた物が一番新しい
-  for (const call of calls.slice(0, 2)) assert.equal(new URL(call.url).searchParams.get('orderBy'), 'createTime desc')
-  assert.match(calls[2].url, /\/releases\/r:distribute$/)
+  const verdict = await decide({ app: '1:123:android:abc', group: 'g', key: A, target: 'prod', repository: 'o/r', token: 'fad', githubToken: 'gh', fetchImpl })
+  assert.equal(verdict, 'newer')
+  assert.match(calls[0].url.pathname, /\/projects\/123\/apps\/1:123:android:abc\/releases$/)
+  assert.equal(calls[0].url.searchParams.get('orderBy'), 'createTime desc')
+  assert.equal(`${calls[1].url.host}${calls[1].url.pathname}`, `api.github.com/repos/o/r/compare/${B}...${A}`)
+  assert.match(calls[2].url.pathname, /\/releases\/r:distribute$/)
   assert.deepEqual([calls[2].method, calls[2].body], ['POST', '{"groupAliases":["g"]}'])
+  assert.deepEqual(calls.map((c) => c.auth), ['Bearer fad', 'Bearer gh', 'Bearer fad'])
 })
 
-test('無ければ何も書き込まず、読めない時は無い事にしない', async () => {
-  const { calls, fetchImpl } = fakeFetch([{}])
-  assert.equal(await reuseRelease({ app, group: 'g', key: 'sha1', token: 't', fetchImpl }), false)
-  assert.deepEqual(calls.map((c) => c.method), ['GET'])
-  const failing = async () => ({ ok: false, status: 403 })
-  await assert.rejects(reuseRelease({ app, group: 'g', key: 'sha1', token: 't', fetchImpl: failing }), /HTTP 403/)
+test('空のページに続きがある時は、リリースが無い事にしない', async () => {
+  const read = (page) => decide({ app: '1:123:ios:abc', group: 'g', key: A, target: 'prod', repository: 'o/r', token: 't', githubToken: 't', fetchImpl: async () => ({ ok: true, json: async () => page }) })
+  assert.equal(await read({}), 'new')
+  await assert.rejects(read({ nextPageToken: 'p2' }), /読めない/)
 })

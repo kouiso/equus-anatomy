@@ -11,13 +11,13 @@ run-name: ${{ inputs.device_digest && format('Deliver (device sync {0})', inputs
 # - 両方の OS の認証・行き先・証明書・profile を先に全部見て、1つでも欠ければどちらも配らない
 # - 配る段は、両方のビルドと署名が終わった後ろにまとめる。IPA は job の外に出さないので、iOS は作った job で配る
 # - iOS を配った後に Android で落ちた時は「失敗した job だけ再実行」で続きから終わる。iOS は配り直されない
-# - 全部を再実行しても、同じコミットのリリースが FAD にあれば新しく作らない（scripts/fad-release.mjs）
+# - 全部を再実行しても、FAD の最新が同じコミットなら新しく作らない（scripts/fad-release.mjs）
 #
 # 古い版が最後に残らないための決まり:
-# - push の実行は1列に並び、待ち行列に残るのは最新だけ。配っている途中の物は止めない
-# - 配る直前に、main の新しい配布が無いかを見る。あれば配らずに正常に終わる（scripts/deliver-current.sh）。
-#   その新しい配布が失敗か取り消しで終わっていれば、どちらも届かないので赤で終わって知らせる
-# - 頼んで流した実行と再実行は push と別の列なので、待っている push を置き換えない
+# - 配ってよいかは、アップロードの直前に FAD の最新のリリースと自分のコミットを比べて決める（scripts/fad-release.mjs）。
+#   最新の方が新しければ配らずに緑、どちらが新しいか決められなければ配らずに赤で終わる
+# - 同じ OS と配布先の配る job は1列に並び、1つずつ動く。比べてからアップロードするまでに、ほかの実行は割り込めない。
+#   queue: max を外すと、待っている job が後から来た job に黙って取り消される
 #
 # 確かめる前に届かないための決まり:
 # - リポジトリの変数 AUTO_DELIVER が true になるまで、push と端末の確認の定期実行からは配らない。人が流した実行は配れる
@@ -116,7 +116,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deliver-${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'push' && github.run_attempt == 1 && 'push' || github.run_id) }}
+  group: deliver-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   # 送信の途中で殺すと配布先に中途半端な状態が残る。何も送らない PR の実行だけは新しい物に替える
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -128,7 +128,7 @@ env:
   # push と PR の時は inputs が空
   TARGET: ${{ inputs.target || 'prod' }}
   TO_STORES: ${{ inputs.target == 'prod' && inputs.stores == true }}
-  # 空なら自動の配布を止める（scripts/deliver-current.sh）。最初の配布を人が確かめた後に true にする
+  # 空なら自動の配布を止める（preflight の最初の step）。最初の配布を人が確かめた後に true にする
   AUTO_DELIVER: ${{ vars.AUTO_DELIVER }}
   DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run == true }}
   # 同じコミットを二重に配らないための目印。端末を足す時は同じコミットを配り直すのが目的なので、実行ごとに分ける
@@ -150,12 +150,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      # 追い越されていないかを見るため
-      actions: read
       # Google に身分証を見せるため
       id-token: write
     outputs:
-      current: ${{ steps.current.outputs.current }}
+      allowed: ${{ steps.allowed.outputs.allowed }}
       dry_run: ${{ env.DRY_RUN }}
       android_ready: ${{ steps.verdict.outputs.android_ready }}
       ios_ready: ${{ steps.verdict.outputs.ios_ready }}
@@ -174,14 +172,25 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - name: Stop if a newer delivery exists
-        id: current
+      # 再実行の時に緑で終えると、前の回で片方だけ届いていても終わったように見える
+      - name: Stop automatic deliveries until they are turned on
+        id: allowed
         env:
-          GH_TOKEN: ${{ github.token }}
+          AUTOMATIC: ${{ github.event_name == 'push' || github.actor == 'github-actions[bot]' }}
         run: |
           echo "DELIVER_MISSING=$RUNNER_TEMP/missing.tsv" >> "$GITHUB_ENV"
           : > "$RUNNER_TEMP/missing.tsv"
-          bash scripts/deliver-current.sh
+          if [ "$AUTOMATIC" = true ] && [ "$AUTO_DELIVER" != true ]; then
+            echo "allowed=false" >> "$GITHUB_OUTPUT"
+            echo "- 配っていない（自動の配布を止めている。変数 AUTO_DELIVER を true にすると始まる）" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+              echo "::error::自動の配布を止めているので、再実行からは配らない。今の main で手で流す"
+              exit 1
+            fi
+            echo "::warning::自動の配布を止めているので配っていない。始め方は doc/store/README.md"
+            exit 0
+          fi
+          echo "allowed=true" >> "$GITHUB_OUTPUT"
 
       - name: Setup match deploy key
         env:
@@ -266,7 +275,7 @@ jobs:
     needs: preflight
     if: >-
       inputs.profile_only == true && needs.preflight.outputs.dry_run != 'true' &&
-      needs.preflight.outputs.current == 'true' && needs.preflight.outputs.ios_ready == 'true'
+      needs.preflight.outputs.allowed == 'true' && needs.preflight.outputs.ios_ready == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -302,7 +311,7 @@ jobs:
   android:
     name: Android を作る
     needs: preflight
-    if: inputs.profile_only != true && inputs.platform != 'ios' && needs.preflight.outputs.current == 'true' && needs.preflight.outputs.android_ready == 'true'
+    if: inputs.profile_only != true && inputs.platform != 'ios' && needs.preflight.outputs.allowed == 'true' && needs.preflight.outputs.android_ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -408,19 +417,21 @@ jobs:
     # Android のビルドが落ちた時は、iOS も配らない。配らない実行で Android の前提が欠けて飛んだ時は、iOS だけでも確かめる
     if: >-
       !cancelled() && inputs.profile_only != true && inputs.platform != 'android' && needs.preflight.result == 'success' &&
-      needs.preflight.outputs.current == 'true' && needs.preflight.outputs.ios_ready == 'true' &&
+      needs.preflight.outputs.allowed == 'true' && needs.preflight.outputs.ios_ready == 'true' &&
       (needs.android.result == 'success' || inputs.platform == 'ios' ||
       (needs.preflight.outputs.dry_run == 'true' && needs.android.result == 'skipped'))
+    concurrency:
+      group: deliver-ios-${{ needs.preflight.outputs.dry_run == 'true' && github.run_id || inputs.target || 'prod' }}
+      queue: max
     runs-on: macos-latest
     timeout-minutes: 60
     permissions:
       contents: read
-      # 追い越されていないかを見るため
-      actions: read
       # Google に身分証を見せるため
       id-token: write
     outputs:
       delivered: ${{ steps.delivered.outputs.delivered }}
+      settled: ${{ steps.delivered.outputs.settled }}
       device_digest: ${{ steps.devices.outputs.digest }}
     env:
       EXPECTED_ID: ${{ needs.preflight.outputs.ios_id }}
@@ -511,32 +522,27 @@ jobs:
           [ "$ACTUAL" = "$EXPECTED_ID" ] || { echo "IPA の bundle id=$ACTUAL が期待値 $EXPECTED_ID と不一致"; exit 1; }
           echo "- iOS: \`$EXPECTED_ID\` の IPA を作り、署名を確かめた" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Stop if a newer delivery exists
-        id: current
-        if: env.DRY_RUN != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/deliver-current.sh
-
       - id: google
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
+        if: env.DRY_RUN != 'true'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
           service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
           token_format: access_token
 
-      - name: Reuse the release of the same commit
+      # この後すぐにアップロードする。間に step を足さない
+      - name: Compare with the latest release on FAD
         id: release
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
+        if: env.DRY_RUN != 'true'
         env:
           FAD_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          GH_TOKEN: ${{ github.token }}
           FAD_APP: ${{ needs.preflight.outputs.ios_app }}
           FAD_GROUP: ${{ needs.preflight.outputs.ios_group }}
         run: node scripts/fad-release.mjs "$FAD_APP" "$FAD_GROUP" "$DELIVERY_KEY"
 
       - name: Distribute to Firebase App Distribution
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && steps.release.outputs.reused == 'false'
+        if: env.DRY_RUN != 'true' && steps.release.outputs.verdict == 'new'
         env:
           FAD_APP: ${{ needs.preflight.outputs.ios_app }}
           FAD_GROUP: ${{ needs.preflight.outputs.ios_group }}
@@ -549,17 +555,22 @@ jobs:
             --release-notes "$(printf '%s\n\ncommit: %s' "$RELEASE_NOTES" "$DELIVERY_KEY")" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
           echo "- Firebase App Distribution: 配布した（\`$EXPECTED_ID\` → \`$FAD_GROUP\`）" >> "$GITHUB_STEP_SUMMARY"
 
-      # この後の TestFlight で落ちても、Android を FAD へ配れるように、ここで届いた印を出す
+      # この後の TestFlight で落ちても、Android を FAD へ配れるように、ここで印を出す。
+      # settled は FAD の iOS がこのコミットか、それより新しい事。delivered は、このコミットが届いた事
       - name: Mark the FAD delivery as done
         id: delivered
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
-        run: echo 'delivered=true' >> "$GITHUB_OUTPUT"
+        if: env.DRY_RUN != 'true'
+        env:
+          VERDICT: ${{ steps.release.outputs.verdict }}
+        run: |
+          echo 'settled=true' >> "$GITHUB_OUTPUT"
+          [ "$VERDICT" = newer ] || echo 'delivered=true' >> "$GITHUB_OUTPUT"
 
       # 端末の確認が起動した物ではない配布でも、入った端末を覚える。覚えないと、次の端末の確認が、新しい端末が無くても iOS だけを配り直す。
       # 同じコミットのリリースを使い回した時は、届いているのが今作った IPA ではないので覚えない。落ちても配布は続ける
       - name: Note the devices in the delivered IPA
         id: devices
-        if: steps.delivered.outputs.delivered == 'true' && steps.release.outputs.reused == 'false' && env.TARGET == 'prod' && inputs.device_digest == ''
+        if: steps.delivered.outputs.delivered == 'true' && steps.release.outputs.verdict == 'new' && env.TARGET == 'prod' && inputs.device_digest == ''
         continue-on-error: true
         env:
           FAD_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
@@ -568,7 +579,7 @@ jobs:
         run: bash scripts/fad-devices.sh delivered build/ios/equus-anatomy.ipa
 
       - name: Send to TestFlight (internal testers)
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && env.TO_STORES == 'true' && hashFiles('build/ios/equus-anatomy-appstore.ipa') != ''
+        if: env.DRY_RUN != 'true' && steps.release.outputs.verdict != 'newer' && env.TO_STORES == 'true' && hashFiles('build/ios/equus-anatomy-appstore.ipa') != ''
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -578,17 +589,19 @@ jobs:
   android-deliver:
     name: Android を配る
     needs: [preflight, android, ios]
-    # iOS が FAD に届いた時だけ配る。iOS が追い越されて配らなかった時は、Android も配らない。
+    # FAD の iOS が、このコミットかそれより新しくなった後にだけ配る。iOS だけが先に新しくなる事もあるので（端末の確認など）、
+    # iOS を配らなかった時も、Android を配るかは Android の最新のリリースで決める。
     # iOS の job が TestFlight への送信で落ちても、FAD に届いていれば続ける
     if: >-
       !cancelled() && needs.preflight.outputs.dry_run != 'true' && needs.android.result == 'success' &&
-      (needs.ios.outputs.delivered == 'true' || inputs.platform == 'android')
+      (needs.ios.outputs.settled == 'true' || inputs.platform == 'android')
+    concurrency:
+      group: deliver-android-${{ needs.preflight.outputs.dry_run == 'true' && github.run_id || inputs.target || 'prod' }}
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-      # 追い越されていないかを見るため
-      actions: read
       # Google に身分証を見せるため
       id-token: write
     env:
@@ -600,40 +613,33 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      # iOS を配った直後に新しいマージが来ても、片方だけで終えない。続けて配る時は、新しい配布が Android まで届いた時だけ止める。
-      # 間が空く再実行と Android だけの時は、動いている途中の物があっても止める
-      - name: Stop if a newer delivery exists
-        id: current
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ONLY_SUCCEEDED: ${{ github.run_attempt == 1 && inputs.platform != 'android' }}
-        run: bash scripts/deliver-current.sh
-
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
+        if: env.DRY_RUN != 'true'
         with:
           name: equus-android${{ env.TARGET == 'stg' && '-stg' || '' }}-release.apk
           path: dist
 
       - id: google
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
+        if: env.DRY_RUN != 'true'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
           service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
           token_format: access_token
 
-      - name: Reuse the release of the same commit
+      # この後すぐにアップロードする。間に step を足さない
+      - name: Compare with the latest release on FAD
         id: release
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
+        if: env.DRY_RUN != 'true'
         env:
           FAD_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          GH_TOKEN: ${{ github.token }}
           FAD_APP: ${{ needs.preflight.outputs.android_app }}
           FAD_GROUP: ${{ needs.preflight.outputs.android_group }}
         run: node scripts/fad-release.mjs "$FAD_APP" "$FAD_GROUP" "$DELIVERY_KEY"
 
       - name: Distribute to Firebase App Distribution
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && steps.release.outputs.reused == 'false'
+        if: env.DRY_RUN != 'true' && steps.release.outputs.verdict == 'new'
         env:
           FAD_APP: ${{ needs.preflight.outputs.android_app }}
           FAD_GROUP: ${{ needs.preflight.outputs.android_group }}
@@ -646,25 +652,20 @@ jobs:
             --release-notes "$(printf '%s\n\ncommit: %s' "$RELEASE_NOTES" "$DELIVERY_KEY")" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
           echo "- Firebase App Distribution: 配布した（\`$EXPECTED_ID\` → \`$FAD_GROUP\`）" >> "$GITHUB_STEP_SUMMARY"
 
-      # 前の実行の Android を止めてよいかを、この step が成功したかで見る（scripts/deliver-current.sh）。名前を変える時は両方を変える
-      - name: Mark the FAD delivery as done
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
-        run: echo '- Android は FAD に届いている' >> "$GITHUB_STEP_SUMMARY"
-
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && env.TO_STORES == 'true'
+        if: env.DRY_RUN != 'true' && steps.release.outputs.verdict != 'newer' && env.TO_STORES == 'true'
         with:
           name: equus-android-release.aab
           path: dist
 
       - uses: ruby/setup-ruby@e81a8fa391b11a595c1b7ed84177cc0fe02faf83 # v1.328.0
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && env.TO_STORES == 'true'
+        if: env.DRY_RUN != 'true' && steps.release.outputs.verdict != 'newer' && env.TO_STORES == 'true'
         with:
           ruby-version: '3.3'
           bundler-cache: true
 
       - name: Send AAB to Google Play (internal track)
-        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && env.TO_STORES == 'true'
+        if: env.DRY_RUN != 'true' && steps.release.outputs.verdict != 'newer' && env.TO_STORES == 'true'
         env:
           # Play Console にアプリができるまでは空。draft にすると下書きで送り、
           # Play の初期設定が終わったら completed にすると内部テスターへそのまま届く
@@ -716,7 +717,7 @@ jobs:
       - name: Notify Horsemanager通知 space on failure
         env:
           WEBHOOK: ${{ secrets.GOOGLE_CHAT_WEBHOOK_URL }}
-          IOS_DELIVERED: ${{ needs.ios.outputs.delivered == 'true' && '届いた' || (needs.ios.result == 'cancelled' && '途中で止まった（届いたかは実行のページで見る）' || '届いていない') }}
+          IOS_DELIVERED: ${{ needs.ios.outputs.delivered == 'true' && '届いた' || (needs.ios.outputs.settled == 'true' && '新しい版が届いている') || (needs.ios.result == 'cancelled' && '途中で止まった（届いたかは実行のページで見る）' || '届いていない') }}
           ANDROID_RESULT: ${{ needs.android-deliver.result }}
         run: |
           set -euo pipefail

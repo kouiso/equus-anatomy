@@ -52,7 +52,7 @@ stg 初回（iOS）は `target=stg` + `provision_ios=true` で `.stg` の adhoc 
 
 `ios-device-sync.yml` は Firebase のプロジェクト単位で端末の UDID を読むので、stg にしか居ないテスターの端末も登録する。新しい端末があれば本番の iOS を FAD へ配り直す（毎日の定期実行か、`rebuild` を付けた手動実行）。stg は配り直さないので、下の 2 で流す。
 
-端末の一覧を覚えるのは、`deliver.yml` が本番の iOS を届けた後だけ。push や人が流した配布でも覚える。届けた iOS に入っていない端末がある時・同じコミットのリリースを使い回した時・起動した配布が失敗した時・新しい配布に追い越された時・`rebuild` を外して流した時は覚えないので、次の定期実行がもう一度 iOS を配る。自動の配布を止めている間は配らない（`doc/store/README.md`）。急ぐ時は `platform=ios`・`target=prod`・`provision_ios=true` で直接流す。
+端末の一覧を覚えるのは、`deliver.yml` が本番の iOS を届けた後だけ。push や人が流した配布でも覚える。届けた iOS に入っていない端末がある時・同じコミットのリリースを使い回した時・起動した配布が失敗した時・FAD に新しい版があって配らなかった時・`rebuild` を外して流した時は覚えないので、次の定期実行がもう一度 iOS を配る。自動の配布を止めている間は配らない（`doc/store/README.md`）。急ぐ時は `platform=ios`・`target=prod`・`provision_ios=true` で直接流す。
 
 定期実行を待たずに手で足す時:
 
