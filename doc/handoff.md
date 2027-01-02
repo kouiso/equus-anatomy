@@ -6,7 +6,7 @@
 ## 2026-09-18 時点の差分（新しい方が正）
 
 - **クイズは削除済み**（画面・タブ・`core/quiz*`・専用e2e）。覚えた/保存/既存記録は維持。理由と互換は `doc/test-spec.md`
-- **FAD 配布は OS 別のテスターグループで運用**（iOS は `equus-testers-ios`、Android は `equus-testers-android`。`.github/workflows/fad.yml` の `FAD_GROUP_*`）。個人追加は使う OS のグループにだけ入れる。旧共通グループ `beta-testers` は 2026-10-28 から配布先に使わん。移行は一度だけ手で行う: 2 つのグループを作り、`beta-testers` の各人を使う OS のグループへ先に入れてから `beta-testers` から外す（両 OS の人は両方へ）。移し終えるまで、このワークフローは流さん。iOS新規端末は UDID 登録→`provision_ios:true` 実行が必要
+- **FAD 配布は OS 別のテスターグループで運用**（iOS は `equus-testers-ios`、Android は `equus-testers-android`。`scripts/fad-target.mjs` の `GROUPS`）。個人追加は使う OS のグループにだけ入れる。旧共通グループ `beta-testers` は 2026-10-28 から配布先に使わん。移行は一度だけ手で行う: 2 つのグループを作り、`beta-testers` の各人を使う OS のグループへ先に入れてから `beta-testers` から外す（両 OS の人は両方へ）。OS 別にしてからの配布は 2026-11-12 に1回成功しとる。今は `deliver.yml` が main への反映で自動で配るので、止めて待つ運用はせん。旧グループに残っとる人がおらんかは Firebase の画面でまだ確かめとらん（残っとっても配布は止まらんが、その人には届かん）。iOS新規端末は UDID 登録→`provision_ios:true` 実行が必要
 - **獣医レビュー用資料**: `doc/review/2026-09-18-vet-audit/`（全52部位台帳・AI修正19件・獣医判断12件。第2版=Fable盲目監査反映済み）。PBI/SBI は `doc/plan/2026-09-18-vet-review-pbi.md`
 - **座標**: 78件配置（measured 11 / draft 67）。skin-hoof(左)は AI測定+Fable相互確認済み（`doc/review/2026-09-17-skin-hoof/`）
 - **単体テスト 195件 / e2e 59件 / 座標ゲート 緑**
@@ -132,7 +132,7 @@ e2e の DOM: react-native-web が `testID` → `data-testid`、`accessibilityRol
 | アイコン/スプラッシュ/adaptive icon/favicon | **済**。`assets/brand/` + `app.json`、prebuild で AppIcon・splash drawable 生成まで確認 |
 | iOS 暗号化申告 | **済**。`ITSAppUsesNonExemptEncryption=false` を app.json に |
 | Android 権限 | **済**。INTERNET 以外を blockedPermissions で剥奪（storage/overlay/vibrate） |
-| ビルド番号 | **済**。Android `versionCode`・iOS `CFBundleVersion` を `github.run_number` で自動採番（fad.yml）。ストア用は別採番（下の「ストア提出時のバージョン運用」） |
+| ビルド番号 | **済**。Android `versionCode`・iOS `CFBundleVersion` を `scripts/build-number.sh` で自動採番。全経路で共通（下の「ストア提出時のバージョン運用」） |
 | クラッシュ画面 | **済**。`src/ui/error-boundary.tsx`、Stack を包む。「もう一度開く」で再起。エラー文・版・ビルド番号・発生時刻のクラッシュ情報を画面に出し、利用者がコピー（Web）/共有（native）できる。送信はしない（#40） |
 | About / ライセンス表記 | **済**（#40）。ヘッダの i ボタンと表示条件モーダル末尾から `/about`。版・ビルド番号・著作権（ARR）・監修状態・プライバシーポリシー・問い合わせ・同梱フォントの OFL 本文・依存の MIT 表記。本文は `src/ui/licenses.ts` に写してあり、`scripts/in-app-licenses.test.ts` が `assets/licenses/` と `node_modules` の実物に突き合わせる（依存を足したら表記の追加を求めて落ちる）。Android のビルド番号は expo-constants が返さんので「—」（expo-application を足すかは別判断） |
 | クラッシュレポート SDK（Sentry 等） | **入れない**（2026-10 判断、#40）。理由: ①プライバシーポリシーとストア申告が「収集ゼロ・通信なし」で、入れるとポリシー改訂・App Store のプライバシー表示（Crash Data / Diagnostics）・Play のデータセーフティの申告変更が要る ②Android は INTERNET 以外の権限を剥奪済みで、送信経路を足すこと自体が設計変更 ③Sentry は無料枠（月 5k エラー）を超えると有料プラン（判断時点で Team $26/月〜）、利用者数が読めん今は費用対効果が不明。代わりに画面のクラッシュ情報を利用者がコピーして Issue に貼る運用。利用者が増えてクラッシュの再現に困るようになったら、オプトイン送信として再検討 |
@@ -153,34 +153,16 @@ e2e の DOM: react-native-web が `testID` → `data-testid`、`accessibilityRol
 | 表示バージョン | `versionName` | `CFBundleShortVersionString` | `app.json` の `expo.version`（今は `0.1.0`）。ストアへ出すリリースごとに人が上げる |
 | ビルド番号 | `versionCode` | `CFBundleVersion` | ワークフローが採番（下表） |
 
-今の採番:
+採番は `scripts/build-number.sh` の1つだけ。1970 年からの分の数を、`deliver.yml`・`ios-testflight.yml`・`store-build.yml` の全部が使う。
 
-| ワークフロー | ビルド番号 | 用途 |
-|---|---|---|
-| `fad.yml` | `github.run_number`（fad.yml の通し番号） | FAD |
-| `ios-testflight.yml` | `github.run_number`（ios-testflight.yml の通し番号） | TestFlight |
-| `store-build.yml` | `100000 + github.run_number`。入力 `build_number` で上書き可 | Play / App Store 提出物 |
-
-**FAD 向けの `run_number` はストア提出には足りない。** ストアは単調増加を強制する:
+ストアは単調増加を強制する:
 
 - Google Play は、そのアプリにこれまで上げたどの AAB（全トラック通算）より大きい `versionCode` しか受け付けない。上限は 2100000000
 - App Store Connect は、同じ表示バージョン内で以前より大きい `CFBundleVersion` を要求する（重複は弾かれる）
 
-`run_number` が単調増加を保証できない場面:
+以前は `github.run_number` を使っていた。ワークフローごとに別の通し番号なので経路を混ぜると逆転し、失敗した job の再実行でも増えんので同じ番号で弾かれる。時刻ならどちらも起きん。
 
-- ワークフローごとに別の通し番号なので、`fad.yml` の 57 番と `store-build.yml` の 3 番のように**経路を混ぜると逆転する**
-- ワークフローのファイル名を変える・消して作り直すと**1 に戻る**
-- 失敗したジョブを「Re-run」しても `run_number` は**変わらない**。一度 Play / ASC に上げた後の再実行は同じ番号で弾かれる
-
-採番案（今は A を入れてある）:
-
-- **A. 経路ごとに桁を分ける**: ストア用は `100000 + run_number`。FAD の番号がストア用を追い越すことはまず無く、FAD 版を入れた端末にもストア版の番号の方が大きい。再実行やファイル名変更の時は `build_number` で手で一段上げる
-- B. 毎回 `build_number` を手で入れ、使った番号を git タグ（例 `store/android/100012`）で残す
-- C. 日付ベース（`YYMMDDNN`、例 `26100801`）。経路をまたいでも単調だが、1 日 100 本の上限と時刻の扱いに注意
-
-決めること（#55 の時）:
-
-- iOS は TestFlight に上げたビルドをそのまま審査に出すのが普通なので、App Store 提出を `ios-testflight.yml` 経由にするなら、あちらの採番も A と揃える（`100000 + run_number` へ寄せる）。揃えずに `store-build.yml` から上げると番号が逆転する
+- 番号を明示したい時は `store-build.yml` の入力 `build_number` を使う
 - 一度でもストアへ上げた番号より小さい番号には戻れない。採番方式を変える時は必ず「今までの最大値より大きい」所から始める
 
 ## Mac mini 配置（2026-09-19）
@@ -190,7 +172,7 @@ e2e の DOM: react-native-web が `testID` → `data-testid`、`accessibilityRol
 - **iOS ネイティブ実証済**: `expo prebuild` → `pod install` → xcodebuild（Xcode 26.1.1・iOS26.1シミュレータ）→ install → launch → 解剖画面描画を実写確認
 - **`patches/expo-modules-jsi@57.1.0.patch` が必須**: Xcode 26 / Swift 6.2 で upstream が未対応（weak let エラー・SWIFT_SHARED_REFERENCE 前方宣言・sending 診断）。pnpm patch で install 時に自動適用。upstream 58系も同じバグを持つので、消すのは upstream 修正が出てから
 - **⚠️ Mac のディスクが 99% だった** — ビルドは 2.5GB ほど食う。`/tmp` の残骸と pnpm/npm キャッシュ掃除で 5GB 確保して通った。今後ビルドする時は `df -h` で残容量を先に見ること（4GB+ 推奨）
-- FAD の iOS ビルドをローカルで回すなら: `pnpm expo prebuild --platform ios` → `cd ios && pod install` → `bundle exec fastlane ios fad`（ASC 鍵・match パスワードは 1Password）
+- FAD の iOS ビルドをローカルで回すなら: `pnpm expo prebuild --platform ios` → `cd ios && pod install` → `bundle exec fastlane ios tester_ipas`（ASC 鍵・match パスワードは 1Password）
 - **Maestro on Mac**: `maestro test -p ios --device <sim UDID> .maestro/smoke/` で iOS スモーク実走済み（全COMPLETED）。注意2点: ① mise の openjdk-17 は x86_64 → arm64 の `zulu-17` を mise install して `JAVA_HOME` で指す ② adb サーバーが腐ると **-p ios でも全デバイス列挙でハング** する（jstack で `AdbServer.readString` が見える）→ `adb kill-server && adb start-server` で解消。実機「葛城実由のiPhone」(paired)・実機Android(2A091FDH300C0J)が常時接続されてるのでadb腐りは再発しうる
 
 ## 未検証・注意

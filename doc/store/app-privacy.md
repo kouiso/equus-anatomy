@@ -27,7 +27,7 @@ Apple の定義では「収集」は「端末の外へ送信され、開発者�
 | 項目 | 状態 |
 |---|---|
 | App Tracking Transparency | 不要（トラッキングしない。`NSUserTrackingUsageDescription` も無い） |
-| プライバシーマニフェスト（PrivacyInfo.xcprivacy） | アプリのコードは required-reason API を直接使っていない。AsyncStorage は pod 同梱の manifest で UserDefaults を宣言しており、CI（`fad.yml` / `ios-testflight.yml` / `store-build.yml`）で存在を確認している。ASC から ITMS-91053 などの警告が来たらアプリ側の manifest を足す |
+| プライバシーマニフェスト（PrivacyInfo.xcprivacy） | アプリのコードは required-reason API を直接使っていない。AsyncStorage は pod 同梱の manifest で UserDefaults を宣言しており、CI（`deliver.yml` / `ios-testflight.yml` / `store-build.yml`）で存在を確認している。ASC から ITMS-91053 などの警告が来たらアプリ側の manifest を足す |
 | 輸出コンプライアンス | `ITSAppUsesNonExemptEncryption=false`（app.json） |
 
 ## 回答を変える必要が出る変更

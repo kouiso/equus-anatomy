@@ -1,13 +1,8 @@
 name: r2-flutter-build
 
-# r2-gallery Flutter クライアントの外部配布用ビルドレーン。
-# r2-apk-build.yml と同じ構造: private リポの課金回避のため public のこのリポから
-# clone+build して artifact を生む。
-# もとは cron と workflow 変更時の push で r2-gallery main の SHA を見て、変わっていれば
-# APK を作って FAD まで配っていた。Firebase 認証が #48 で外部待ちの間は配布だけが必ず失敗し、
-# 失敗するたびに Flutter test と APK build をやり直して Actions 時間を使い続ける。
-# 再認証が済むまで自動起動を止め、手動の workflow_dispatch だけ残す。再認証後に自動へ戻す時は
-# この diff の schedule/push trigger を復活させる。
+# 手で流すと r2-gallery の APK を作る。distribute を付けた時だけ FAD へ届ける。
+# 署名の鍵と、APK に入れる接続トークンがこのリポにだけあるので、ビルドもここでする。
+# Firebase の認証と行き先のアプリはビルドの前に確かめる。
 on:
   workflow_dispatch:
     inputs:
@@ -27,8 +22,7 @@ on:
         required: false
 
 permissions:
-  # 配布済みの SHA をこのリポジトリの STATE_BRANCH へ書く。r2-gallery 側へ書く権限は使わない
-  contents: write
+  contents: read
 
 # 同じ main を二重に配らないよう直列化する
 concurrency:
@@ -37,8 +31,11 @@ concurrency:
 
 env:
   R2G_REF: ${{ inputs.ref || 'main' }}
-  # FAD の Firebase project r2-gallery-c0ca / app android:app.r2gallery
-  FIREBASE_APP_ID: "1:380147062326:android:5a77ec11925136089c2a97"
+  FIREBASE_PROJECT: r2-gallery-c0ca
+  # 鍵は持たない。GitHub が発行する短い身分証を、Google がその場で確かめる（doc/store/README.md）。
+  # 下の2つは名前で、秘密ではない
+  GOOGLE_WIF_PROVIDER: projects/318538396032/locations/global/workloadIdentityPools/github/providers/github
+  GOOGLE_DELIVERY_ACCOUNT: app-delivery@equus-anatomy.iam.gserviceaccount.com
   # 最後に FAD へ配った main の SHA はこのリポジトリの別枝へ置く。r2-gallery 側へ書く PAT を使わず、
   # この workflow の GITHUB_TOKEN だけで記録を完結させる
   STATE_BRANCH: fad-dist-state
@@ -47,6 +44,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      # Google に身分証を見せるため。APK を job の外に出さないので、配布はビルドと同じ job でする
+      id-token: write
+    outputs:
+      distributed: ${{ steps.distributed.outputs.done }}
+      state_location: ${{ steps.plan.outputs.state_location }}
+      record_sha: ${{ steps.plan.outputs.record_sha }}
     steps:
       - name: Decide whether to build and distribute
         id: plan
@@ -112,11 +117,42 @@ jobs:
         run: |
           CLIENT=$(tr -d '[:space:]' < r2g/.fad-client 2>/dev/null || true)
           case "$CLIENT" in
-            kmp) JAVA=21; APK=r2g/kmp/composeApp/build/outputs/apk/debug/composeApp-debug.apk ;;
-            *) CLIENT=flutter; JAVA=17; APK=r2g/flutter/build/app/outputs/flutter-apk/app-release.apk ;;
+            kmp) JAVA=21; GRADLE=r2g/kmp/composeApp/build.gradle.kts; APK=r2g/kmp/composeApp/build/outputs/apk/debug/composeApp-debug.apk ;;
+            *) CLIENT=flutter; JAVA=17; GRADLE=r2g/flutter/android/app/build.gradle.kts; APK=r2g/flutter/build/app/outputs/flutter-apk/app-release.apk ;;
           esac
+          # アプリの ID の正本は r2-gallery 側の gradle。FAD の行き先はこれから引く
+          APP_ID=$(sed -nE 's/^[[:space:]]*applicationId = "([^"]+)".*/\1/p' "$GRADLE" | head -1)
+          [ -n "$APP_ID" ] || { echo "applicationId を読めません: $GRADLE" >&2; exit 1; }
           echo "client=$CLIENT"
-          { echo "client=$CLIENT"; echo "java=$JAVA"; echo "apk=$APK"; } >> "$GITHUB_OUTPUT"
+          { echo "client=$CLIENT"; echo "java=$JAVA"; echo "apk=$APK"; echo "app_id=$APP_ID"; } >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.distribute == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: lane
+          persist-credentials: false
+          sparse-checkout: scripts
+      - if: steps.plan.outputs.distribute == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        id: google
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+          token_format: access_token
+      - if: steps.plan.outputs.distribute == 'true'
+        name: Resolve the FAD app before building
+        id: fad
+        env:
+          APP_ID: ${{ steps.client.outputs.app_id }}
+          FAD_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          FAD_APP=$(node lane/scripts/fad-app.mjs "$FIREBASE_PROJECT" android "$APP_ID")
+          # 宛先は持ち主だけ。アドレスは公開の場所に書かず、Firebase から引いて伏せる
+          OWNER=$(node lane/scripts/fad-owner.mjs "$(cut -d: -f2 <<<"$FAD_APP")")
+          echo "::add-mask::$OWNER"
+          {
+            echo "app=$FAD_APP"
+            echo "owner=$OWNER"
+          } >> "$GITHUB_OUTPUT"
       - if: steps.plan.outputs.build == 'true'
         uses: actions/setup-java@v4
         with:
@@ -203,39 +239,21 @@ jobs:
       - name: Distribute to Firebase App Distribution
         if: success() && steps.plan.outputs.distribute == 'true'
         env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          FAD_APP: ${{ steps.fad.outputs.app }}
+          OWNER: ${{ steps.fad.outputs.owner }}
         run: |
           # firebase-tools は APK を直接落とせる署名つき URL をログに出す。このリポは public で
           # APK にはトークンが入っているため、URL を伏せてからログに流す
           set -o pipefail
           npx -y firebase-tools@14.16.0 appdistribution:distribute \
             "${{ steps.client.outputs.apk }}" \
-            --app "$FIREBASE_APP_ID" \
+            --app "$FAD_APP" \
             --release-notes "${{ steps.client.outputs.client }} main@${{ steps.plan.outputs.source_sha }}" \
-            --testers "kouiso@ritmo.co.jp" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
-      - name: Record distributed source SHA
-        if: success() && (steps.plan.outputs.distribute == 'true' || steps.plan.outputs.state_location == 'legacy')
-        run: |
-          git clone --depth 1 "https://github.com/${{ github.repository }}.git" state
-          cd state
-          if git fetch --depth 1 origin "$STATE_BRANCH"; then
-            git checkout -B "$STATE_BRANCH" FETCH_HEAD
-          else
-            git checkout --orphan "$STATE_BRANCH"
-          fi
-          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          echo "${{ steps.plan.outputs.record_sha }}" > .source-sha
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          git add -A
-          # 同じ main を手で配り直した時は記録が変わらない。空 commit で落とさず成功扱いにする
-          if git diff --cached --quiet; then
-            echo "fad-dist-state は既に main@${{ steps.plan.outputs.record_sha }}"
-            exit 0
-          fi
-          git commit -qm "fad: distributed main@${{ steps.plan.outputs.record_sha }}"
-          # clone 元の設定へ token を残さないよう、push 先だけに付ける
-          git push "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$STATE_BRANCH"
+            --testers "$OWNER" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
+      - name: Mark the distribution as done
+        id: distributed
+        if: success() && steps.plan.outputs.distribute == 'true'
+        run: echo 'done=true' >> "$GITHUB_OUTPUT"
       - name: Flutter web build
         if: success() && inputs.build_web && steps.plan.outputs.build == 'true'
         run: |
@@ -248,3 +266,38 @@ jobs:
           name: flutter-web-dist
           path: r2g/flutter/build/web/**
           retention-days: 5
+
+  # このリポジトリへ書く権限は、配った SHA を記録するこの job だけに付ける
+  record:
+    needs: build
+    # 配った後に Web のビルドが落ちても記録する。記録が無いと、同じ main をもう一度配る
+    if: >-
+      !cancelled() && (needs.build.outputs.distributed == 'true' ||
+      (needs.build.result == 'success' && needs.build.outputs.state_location == 'legacy'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Record distributed source SHA
+        run: |
+          git clone --depth 1 "https://github.com/${{ github.repository }}.git" state
+          cd state
+          if git fetch --depth 1 origin "$STATE_BRANCH"; then
+            git checkout -B "$STATE_BRANCH" FETCH_HEAD
+          else
+            git checkout --orphan "$STATE_BRANCH"
+          fi
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          echo "${{ needs.build.outputs.record_sha }}" > .source-sha
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git add -A
+          # 同じ main を手で配り直した時は記録が変わらない。空 commit で落とさず成功扱いにする
+          if git diff --cached --quiet; then
+            echo "fad-dist-state は既に main@${{ needs.build.outputs.record_sha }}"
+            exit 0
+          fi
+          git commit -qm "fad: distributed main@${{ needs.build.outputs.record_sha }}"
+          # clone 元の設定へ token を残さないよう、push 先だけに付ける
+          git push "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$STATE_BRANCH"

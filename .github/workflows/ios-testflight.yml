@@ -1,6 +1,7 @@
 name: iOS TestFlight
 
-# App Store 署名で IPA をビルドして TestFlight へアップロードする。
+# 外部テストの配布と Beta App Review の提出を、人が選んで行う時に手で流す。
+# 内部テスターへは、deliver.yml を target=prod・stores で流した時に届く。
 # Beta App Review の提出には ASC 側の前提が要る（下記 inputs.submit_beta_review の説明）。
 
 on:
@@ -37,6 +38,9 @@ on:
         default: ''
         type: string
 
+permissions:
+  contents: read
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
   RELEASE_NOTES: ${{ inputs.release_notes || format('main {0}', github.sha) }}
@@ -47,7 +51,9 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 90
     concurrency:
-      group: ${{ github.workflow }}-ios
+      # 証明書リポジトリへ同時に書かないように、deliver.yml の iOS と同じ列に並べる
+      group: deliver-ios
+      queue: max
       # アップロード中に次の dispatch で殺されると ASC 側に中途半端なビルドが残るので殺さない
       cancel-in-progress: false
     steps:
@@ -64,10 +70,10 @@ jobs:
       - name: expo prebuild (ios) + pod install
         run: |
           node .github/ci/run.mjs ios-prebuild
-          # CFBundleVersion は run number で自動採番（TestFlight のビルド番号昇順のため）
+          # TestFlight は前より大きい番号しか受け付けない。採番は全経路で共通
           PLIST=$(find ios -maxdepth 2 -name Info.plist -not -path "*/Pods/*" | head -1)
           [ -n "$PLIST" ] || { echo "Info.plist が見つからん"; exit 1; }
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(bash scripts/build-number.sh)" "$PLIST"
           node .github/ci/run.mjs ios-pods
 
       - name: Verify AsyncStorage privacy manifest is present
@@ -120,9 +126,4 @@ jobs:
           fi
           [ "${{ inputs.submit_beta_review }}" = "true" ] && ARGS+=("submit_review:true")
           bundle exec fastlane ios beta "${ARGS[@]}"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: equus-ios-appstore.ipa
-          path: build/ios/equus-anatomy-appstore.ipa
-          retention-days: 14
+      # IPA を job の外に出さない

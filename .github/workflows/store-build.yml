@@ -1,6 +1,7 @@
 name: Store Build
 
 # ストア提出用のビルド（Android AAB / iOS App Store IPA）。既定は「作るだけ」で、どこにも送らない。
+# 成果物に残すのは AAB だけ。IPA は作れるかを確かめるだけで、job の外に出さない。
 # 外へ送るのは workflow_dispatch で android_play / ios_verify を明示した時だけで、
 # それも secrets が揃っていなければ warning を出して飛ばす。
 # 審査提出・本番トラック・段階公開はこのワークフローからは一切行わない（人が Console で判断する）。
@@ -33,12 +34,12 @@ on:
         default: false
         type: boolean
       build_number:
-        description: "versionCode / CFBundleVersion を明示する（空なら 100000 + run_number）"
+        description: "versionCode / CFBundleVersion を明示する（空なら scripts/build-number.sh の番号）"
         required: false
         default: ''
         type: string
   # ネイティブビルドを壊しうる変更の PR では AAB が作れるかだけ確かめる。
-  # PR では署名鍵も Play 鍵も使わない（debug 署名・送信なし）
+  # PR では署名鍵を使わず、Google にもつながない（debug 署名・送信なし）
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -58,10 +59,11 @@ permissions:
   contents: read
 
 env:
+  # 鍵は持たない。GitHub が発行する短い身分証を、Google がその場で確かめる（doc/store/README.md）。
+  # 下の2つは名前で、秘密ではない
+  GOOGLE_WIF_PROVIDER: projects/318538396032/locations/global/workloadIdentityPools/github/providers/github
+  GOOGLE_DELIVERY_ACCOUNT: app-delivery@equus-anatomy.iam.gserviceaccount.com
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
-  # FAD (fad.yml) は run_number そのまま。ストア用は桁を分けて、FAD 版を入れた端末にも
-  # 上書きできる・ストアへ出した番号が FAD 側の採番と衝突しないようにする
-  STORE_BUILD_NUMBER_BASE: '100000'
   BUILD_NUMBER_INPUT: ${{ inputs.build_number }}
 
 jobs:
@@ -72,14 +74,16 @@ jobs:
     if: (github.event_name == 'pull_request' && github.event.pull_request.draft != true) || (github.event_name != 'pull_request' && inputs.platform != 'ios')
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      play_mode: ${{ steps.plan.outputs.play_mode }}
+      artifact: ${{ steps.plan.outputs.artifact }}
     concurrency:
       group: ${{ github.workflow }}-android-${{ github.event_name == 'pull_request' && github.ref || 'dispatch' }}
-      # Play へ送っている途中で殺すと edit が宙に浮くので dispatch は殺さない
+      # 手で流した実行は、成果物を取りに来ているので殺さない
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-      HAS_PLAY_KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
       PLAY_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.android_play || 'none' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -90,7 +94,7 @@ jobs:
           if [ -n "$BUILD_NUMBER_INPUT" ]; then
             BUILD_NUMBER="$BUILD_NUMBER_INPUT"
           else
-            BUILD_NUMBER=$((STORE_BUILD_NUMBER_BASE + GITHUB_RUN_NUMBER))
+            BUILD_NUMBER=$(bash scripts/build-number.sh)
           fi
           # Play の versionCode 上限は 2100000000
           if ! [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$BUILD_NUMBER" -gt 2100000000 ]; then
@@ -106,17 +110,17 @@ jobs:
 
           PLAY_MODE="$PLAY_REQUESTED"
           if [ "$PLAY_MODE" != "none" ]; then
-            if [ "$HAS_PLAY_KEY" != "true" ]; then
-              echo "::warning::PLAY_SERVICE_ACCOUNT_JSON が無いので Play への送信は飛ばす（AAB は作る）"
-              PLAY_MODE=none
-            elif [ "$USE_UPLOAD_KEY" != "true" ]; then
+            if [ "$USE_UPLOAD_KEY" != "true" ]; then
               echo "::warning::ANDROID_KEYSTORE_BASE64 が無いので Play への送信は飛ばす（debug 署名の AAB は Play に出せない）"
               PLAY_MODE=none
             fi
           fi
 
-          echo "use_upload_key=$USE_UPLOAD_KEY" >> "$GITHUB_OUTPUT"
-          echo "play_mode=$PLAY_MODE" >> "$GITHUB_OUTPUT"
+          {
+            echo "use_upload_key=$USE_UPLOAD_KEY"
+            echo "play_mode=$PLAY_MODE"
+            echo "artifact=equus-android-release-$BUILD_NUMBER$([ "$USE_UPLOAD_KEY" = "true" ] || echo '-debugsigned').aab"
+          } >> "$GITHUB_OUTPUT"
           {
             echo "### Android AAB"
             echo "- versionCode: \`$BUILD_NUMBER\`"
@@ -151,7 +155,7 @@ jobs:
       - name: Patch release signing + versionCode
         run: node .github/ci/run.mjs android-patch-signing
 
-      # ABI は絞らない（fad.yml は arm64 のみだが、ストアは端末の ABI で配り分ける）
+      # ABI は絞らない（deliver.yml の FAD 用 APK は arm64 のみだが、ストアは端末の ABI で配り分ける）
       - name: Build release AAB
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ steps.plan.outputs.use_upload_key == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
@@ -170,24 +174,49 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: equus-android-release-${{ env.ANDROID_VERSION_CODE }}${{ steps.plan.outputs.use_upload_key != 'true' && '-debugsigned' || '' }}.aab
+          name: ${{ steps.plan.outputs.artifact }}
           path: android/app/build/outputs/bundle/release/app-release.aab
           retention-days: 14
+          # 同じ実行をやり直すと名前が重なる
+          overwrite: true
+
+  # Google に身分証を見せる権限は、Play へ送るこの job だけに付ける
+  play:
+    name: Google Play へ送る
+    needs: android
+    if: needs.android.outputs.play_mode != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: ${{ github.workflow }}-play
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.android.outputs.artifact }}
+          path: dist
 
       - uses: ruby/setup-ruby@e81a8fa391b11a595c1b7ed84177cc0fe02faf83 # v1.328.0
-        if: steps.plan.outputs.play_mode != 'none'
         with:
           ruby-version: '3.3'
           bundler-cache: true
 
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+
       - name: Send AAB to Google Play (internal track, draft)
-        if: steps.plan.outputs.play_mode != 'none'
         env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          PLAY_MODE: ${{ steps.plan.outputs.play_mode }}
+          PLAY_MODE: ${{ needs.android.outputs.play_mode }}
           FASTLANE_SKIP_UPDATE_CHECK: '1'
         run: |
-          ARGS=()
+          ARGS=("aab:$PWD/dist/app-release.aab")
           [ "$PLAY_MODE" = "validate" ] && ARGS+=("validate_only:true")
           bundle exec fastlane android play_internal "${ARGS[@]}"
 
@@ -218,7 +247,7 @@ jobs:
           if [ -n "$BUILD_NUMBER_INPUT" ]; then
             BUILD_NUMBER="$BUILD_NUMBER_INPUT"
           else
-            BUILD_NUMBER=$((STORE_BUILD_NUMBER_BASE + GITHUB_RUN_NUMBER))
+            BUILD_NUMBER=$(bash scripts/build-number.sh)
           fi
           if ! [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]]; then
             echo "::error::build_number は正の整数: $BUILD_NUMBER"
@@ -291,10 +320,4 @@ jobs:
           ARGS=()
           [ "$IOS_VERIFY" = "true" ] && ARGS+=("verify:true")
           bundle exec fastlane ios store_dry_run "${ARGS[@]}"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.HAS_IOS_SECRETS == 'true'
-        with:
-          name: equus-ios-appstore-${{ env.IOS_BUILD_NUMBER }}.ipa
-          path: build/ios/equus-anatomy-appstore.ipa
-          retention-days: 14
+      # IPA を job の外に出さない

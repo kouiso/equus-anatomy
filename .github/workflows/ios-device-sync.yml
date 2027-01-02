@@ -14,27 +14,32 @@ on:
         default: ''
         type: string
       rebuild:
-        description: 新規端末を検出したら fad.yml の iOS 再配布を起動する
+        description: 新規端末を検出したら iOS を FAD へ配り直す
         required: false
         default: true
         type: boolean
   schedule:
     # テスターが UDID を提出した後、こちらが何もしなくても
-    # 最悪1日で登録→profile更新→再配布まで自動で完了するようにする。
+    # 最悪1日で Apple への端末の登録と、FAD への配り直しまで自動で終わる。
     # 6時間毎だと端末が増えない日も毎回 FAD / ASC API を叩くだけなので日次に間引いた
     - cron: '7 3 * * *'
 
-# dispatch と cron が重なると fad.yml の iOS 再配布を二重に起動し、match の certs repo
+# dispatch と cron が重なると deliver.yml の iOS 再配布を二重に起動し、match の certs repo
 # への書き込みも競合するので、ワークフロー全体で直列化する (途中の run は殺さない)
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
 
 env:
+  # 鍵は持たない。GitHub が発行する短い身分証を、Google がその場で確かめる（doc/store/README.md）。
+  # 下の2つは名前で、秘密ではない
+  GOOGLE_WIF_PROVIDER: projects/318538396032/locations/global/workloadIdentityPools/github/providers/github
+  GOOGLE_DELIVERY_ACCOUNT: app-delivery@equus-anatomy.iam.gserviceaccount.com
   # Firebase project number は google-services.json に載る公開識別子で秘匿不要
   FAD_PROJECT_NUMBER: '318538396032'
   # iOS の端末登録の流れなので、招待先は iOS のグループだけ
   FAD_GROUP: 'equus-testers-ios'
+  TEAM_ID: 'ZZ4FA7NLUY'
 
 jobs:
   register-tester:
@@ -44,7 +49,13 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.tester_email != ''
     permissions:
       contents: none
+      # Google に身分証を見せるため
+      id-token: write
     steps:
+      - name: Hide the address from the public log
+        # 手で渡された値はそのままログに出る。env に載せる前に伏せる
+        run: echo "::add-mask::$(jq -r '.inputs.tester_email' "$GITHUB_EVENT_PATH")"
+
       - name: Validate tester_email
         env:
           TESTER_EMAIL: ${{ inputs.tester_email }}
@@ -57,23 +68,12 @@ jobs:
             exit 1
           fi
 
-      - name: Mint Google access token from FIREBASE_TOKEN
-        id: token
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
-        run: |
-          set -euo pipefail
-          # WHY: firebase login:ci が発行する refresh token から、firebase-tools の
-          # 公開 OAuth クライアント（同梱の client id/secret は公開定数）で
-          # 短命 access token を作る。WIF/SA を追加しないで済むこのリポジトリの最小構成
-          resp="$(curl -fsS -X POST https://oauth2.googleapis.com/token \
-            -d grant_type=refresh_token \
-            -d client_id=563584335869-fgrhgmd47bqnekij5i8b5pr03ho849e6.apps.googleusercontent.com \
-            -d client_secret=j9iVZfS8kkCEFUPaAeJV0sAi \
-            --data-urlencode "refresh_token=$FIREBASE_TOKEN")"
-          at="$(printf '%s' "$resp" | python3 -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')"
-          echo "::add-mask::$at"
-          echo "access_token=$at" >> "$GITHUB_OUTPUT"
+      - id: token
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+          token_format: access_token
 
       - name: Register tester in Firebase App Distribution
         id: fad
@@ -128,7 +128,7 @@ jobs:
           fad_post "https://firebaseappdistribution.googleapis.com/v1/projects/$FAD_PROJECT_NUMBER/groups/$FAD_GROUP:batchJoin" "$join_body"
           echo "batchJoin: $TESTER_EMAIL -> $FAD_GROUP"
           # テスター側の操作（招待受諾→UDID提出）だけが待ちになる。
-          # それ以降は schedule の sync-devices が拾って自動で再配布まで進む
+          # それ以降は schedule の sync-devices が端末の登録と配り直しまで進める
 
       # 誰がいつ招待されたかを Firestore の testerInvitations 台帳に残す。
       # sync-devices 側は testerDevices コレクションへ端末を書く
@@ -196,8 +196,10 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      # fad.yml の workflow_dispatch 起動に必要
+      # deliver.yml の workflow_dispatch 起動に必要
       actions: write
+      # Google に身分証を見せるため
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -230,17 +232,43 @@ jobs:
           chmod 600 /tmp/asc_key.json
           echo "ASC_API_KEY_PATH=/tmp/asc_key.json" >> "$GITHUB_ENV"
 
+      - id: token
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ env.GOOGLE_DELIVERY_ACCOUNT }}
+          token_format: access_token
+
       - name: Register FAD device UDIDs to Apple Developer Portal
         env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
-          FIREBASE_IOS_APP_ID: ${{ secrets.FIREBASE_IOS_APP_ID }}
-          ASC_API_KEY_PATH: /tmp/asc_key.json
+          FAD_ACCESS_TOKEN: ${{ steps.token.outputs.access_token }}
           FASTLANE_SKIP_UPDATE_CHECK: '1'
-        run: bundle exec fastlane ios register_devices_from_firebase
+        run: |
+          set -euo pipefail
+          mkdir -p .device-sync
+          f=".device-sync/fad_devices.txt"
+          bash scripts/fad-devices.sh list "$f"
+          n=$(grep -v '^Device ID' "$f" | grep -c '[^[:space:]]' || true)
+          if [ "$n" -gt 0 ]; then
+            # 登録済みの端末は飛ばし、新しい端末だけが登録される。
+            # ログには件数と終了コードだけを残す
+            rc=0
+            bundle exec fastlane run register_devices \
+              devices_file:"$PWD/$f" team_id:"$TEAM_ID" api_key_path:/tmp/asc_key.json >/dev/null 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::register_devices 失敗 devices=$n exit=$rc" >&2
+              exit "$rc"
+            fi
+            echo "register_devices 成功 devices=$n exit=0"
+          fi
 
       - name: Count registered devices
         id: devices
+        env:
+          # 下のハッシュの鍵に使う
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
+          set -euo pipefail
           f=".device-sync/fad_devices.txt"
           n=0
           if [ -f "$f" ]; then
@@ -248,6 +276,12 @@ jobs:
           fi
           echo "count=$n" >> "$GITHUB_OUTPUT"
           echo "devices=$n"
+          # cache には端末の一覧の鍵付きハッシュだけを置く
+          if [ "$n" -gt 0 ]; then
+            digest=$(bash scripts/fad-devices.sh digest "$f")
+            printf '%s\n' "$digest" > .device-sync/devices.hmac
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Auth to Google Cloud (ledger SA)
         id: auth
@@ -279,7 +313,7 @@ jobs:
               404) echo "$dname" >> /tmp/new_devices.txt ;;
               200) ;;
               *)
-                echo "Firestore lookup error ($code): $udid" >&2
+                echo "Firestore lookup error ($code)" >&2
                 exit 1
                 ;;
             esac
@@ -296,9 +330,10 @@ jobs:
                 -H "Authorization: Bearer $GCP_ACCESS_TOKEN" \
                 -H "Content-Type: application/json" -d "$body" > /dev/null
             fi
-            echo "ledger: $dname / $udid"
           done
+          echo "ledger: 更新した"
           uniq="$(sort -u /tmp/new_devices.txt | paste -sd ', ' -)"
+          if [ -n "$uniq" ]; then echo "::add-mask::$uniq"; fi
           echo "new_devices=$uniq" >> "$GITHUB_OUTPUT"
 
       - name: Notify Horsemanager通知 space on new devices
@@ -312,40 +347,47 @@ jobs:
           # WHY: 通知失敗で後段の再配布トリガーを止めない
           curl -sS -X POST -H "Content-Type: application/json" -d "$payload" "$WEBHOOK" > /dev/null || \
             echo "::warning::Chat 通知に失敗しました"
-          echo "chat notified: $NEW_DEVICES"
+          echo "chat notified"
 
 
-      # devices ファイルのハッシュをキャッシュキーにして、UDID 集合が
+      # 端末の一覧の鍵付きハッシュをキャッシュキーにして、UDID 集合が
       # 変わった時だけ profile 更新＋再配布を起動する。
-      # キャッシュ消失時の誤起動は冪等で害が無いので許容する
+      # キャッシュ消失時の誤起動は冪等で害が無いので許容する。
+      # 保存は deliver.yml が iOS を届けた後にする。届かなかった時は、次の回でもう一度起動する
       - name: Detect device set change
         id: cache
         if: steps.devices.outputs.count != '0'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .device-sync/fad_devices.txt
-          key: fad-devices-${{ hashFiles('.device-sync/fad_devices.txt') }}
+          path: .device-sync/devices.hmac
+          key: fad-devices-v2-${{ steps.devices.outputs.digest }}
 
       - name: Trigger iOS rebuild & redistribute
         if: steps.devices.outputs.count != '0' && steps.cache.outputs.cache-hit != 'true' && (github.event_name == 'schedule' || inputs.rebuild)
         env:
           GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.devices.outputs.digest }}
         run: |
           set -euo pipefail
-          # WHY: provision_ios:true を付けると fad.yml 側の match が
+          # 端末の一覧を覚えるのは iOS が届いた後なので、その前に次の回が来ると同じ配布を二重に起動する。
+          # deliver.yml の run-name に入る一覧のハッシュで、終わっていない同じ配布を見分ける
+          active=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deliver.yml/runs?event=workflow_dispatch&per_page=100" |
+            jq --arg d "$DIGEST" '[.workflow_runs[] | select(.status != "completed" and (.display_title | contains($d)))] | length')
+          if [ "$active" -gt 0 ]; then
+            echo "- 同じ端末の一覧の配布が動いているので、起動しない" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # WHY: provision_ios:true を付けると deliver.yml 側の match が
           # force_for_new_devices で profile を作り直してから署名するので、
-          # ここでは match を別途回さず再配布に委譲する
-          gh workflow run fad.yml --ref main \
+          # ここでは match を別途回さず再配布に委譲する。
+          # 無人の実行なので、送るのは FAD だけ。TestFlight へは出さない。
+          # 新しい ID の最初の profile は作らない（deliver.yml が止める）。人が1回流して作る
+          gh workflow run deliver.yml --ref main \
             -f platform=ios \
+            -f target=prod \
+            -f stores=false \
             -f provision_ios=true \
+            -f device_digest="$DIGEST" \
             -f release_notes="device sync ($(date +%Y-%m-%d))"
-          echo "fad.yml (ios, provision_ios=true) を起動した"
-
-      - name: Save device set cache
-        # WHY: 明示 if は既定の success() チェックを上書きするので success() を
-        # 明示して、再配布の起動に失敗した時は cache を保存せず次回にリトライさせる
-        if: success() && steps.devices.outputs.count != '0' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .device-sync/fad_devices.txt
-          key: fad-devices-${{ hashFiles('.device-sync/fad_devices.txt') }}
+          echo "deliver.yml (ios, prod, FAD だけ, provision_ios=true) を起動した"
+          echo "- 新しい端末を登録し、FAD への再配布を起動した" >> "$GITHUB_STEP_SUMMARY"
