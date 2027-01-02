@@ -45,6 +45,7 @@ iOS の最初の profile は、人が `deliver.yml` を main で流して作る�
 
 `AUTO_DELIVER` が `true` になるまで、`main` への push と毎日の `ios-device-sync.yml`（日本時間 12:07）からは、iOS も Android も配らない。実行結果のページに「配っていない（自動の配布を止めている）」と出る。
 止めている間に `main` へ入った変更は、`true` にしても後から配られない。次の push を待つか、3 をもう一度流す。
+`true` から戻すと、自動の配布はまた止まる。その間は、人が流した古い実行を再実行せず、今の `main` で流し直す。新しい配布があるかを見ないので、古い版が届くことがある。
 
 `deliver.yml` が main に入った瞬間にも push の実行が動く。profile が無い間は、前提の確認が赤で止まる。
 `profile_only` も、前提の確認で Google の認証・Firebase の iOS のアプリとグループ・配布用の証明書がそろっていなければ、作らずに止まる。
