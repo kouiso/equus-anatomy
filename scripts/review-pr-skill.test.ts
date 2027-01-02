@@ -462,14 +462,14 @@ else if (a[0] === 'issue') {
     expect(denominator.stdout).toContain('紐づくIssue: o/r#351')
   })
 
-  it('1行に並んだ番号は、2つ目から先も拾う', () => {
+  it.each([
+    ['spec-fetch-coverage.sh', (ref: string) => `${ref} — title of`],
+    ['coverage-denominator.sh', (ref: string) => `紐づくIssue: ${ref} `],
+  ])('%s は、1行に並んだ番号の2つ目から先も拾う', (tool, row) => {
     const body = 'Refs: #362 #361\n- Refs: #55, #48\nRefs #7 o/x#2 #3'
-    const expected = ['o/r#362', 'o/r#361', 'o/r#55', 'o/r#48', 'o/r#7', 'o/x#2', 'o/r#3']
-    const spec = run('spec-fetch-coverage.sh', ['o/r', '1'], body)
-    const denominator = run('coverage-denominator.sh', ['o/r', '1'], body)
-    for (const ref of expected) {
-      expect(spec.stdout).toContain(`${ref} — title of`)
-      expect(denominator.stdout).toContain(`紐づくIssue: ${ref} `)
+    const result = run(tool, ['o/r', '1'], body)
+    for (const ref of ['o/r#362', 'o/r#361', 'o/r#55', 'o/r#48', 'o/r#7', 'o/x#2', 'o/r#3']) {
+      expect(result.stdout).toContain(row(ref))
     }
   })
 
