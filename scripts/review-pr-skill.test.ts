@@ -446,7 +446,7 @@ else if (a[0] === 'issue') {
       ['repos/o/r/issues/1/comments', 'PR 会話コメント'],
       ['repos/o/r/pulls/1/comments', 'PR インラインコメント'],
       ['repos/o/r/pulls/1/reviews', 'PR レビュー'],
-    ]) {
+    ] as const) {
       const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'https://example.com/in-body', false, {}, [], { [path]: mode })
       expect(result.stdout, label).toContain(`| ${label} | o/r#1 | ❌ 取得できず |`)
       expect(result.stdout, label).toContain('https://example.com/in-body')
