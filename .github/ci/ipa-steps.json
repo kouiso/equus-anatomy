@@ -67,7 +67,7 @@
   },
   "files": {
     "fastlane/Fastfile": "81e11421a722ca0d",
-    "scripts/deliver-current.sh": "cee96edd23dca254",
+    "scripts/deliver-current.sh": "4c4db39cd6d564d0",
     "scripts/fad-release.mjs": "51750cc2b13f3214"
   }
 }

@@ -17,7 +17,7 @@
 
 | 経路 | ワークフロー | 何をするか | 外へ送るか |
 |---|---|---|---|
-| **自動の配布** | **`deliver.yml`** | アプリに入る物が変わって main に入ると、本番の ID の APK / IPA を作って配る。手で流して `stores` を付けた時だけ AAB とストア用の IPA も作る | 自動は FAD だけ。`stores` を付けると Google Play 内部テストと TestFlight 内部テストにも送る。審査と一般公開はしない |
+| **自動の配布** | **`deliver.yml`** | アプリに入る物が変わって main に入ると、本番の ID の APK / IPA を作って配る（変数 `AUTO_DELIVER` が `true` の時だけ）。手で流して `stores` を付けた時だけ AAB とストア用の IPA も作る | 自動は FAD だけ。`stores` を付けると Google Play 内部テストと TestFlight 内部テストにも送る。審査と一般公開はしない |
 | TestFlight の外部テスト | `ios-testflight.yml` | 外部グループへの配布と Beta App Review を手で行う | TestFlight へアップロード（Beta App Review 提出は入力で明示した時だけ） |
 | **ストア用ビルド** | **`store-build.yml`** | AAB / App Store 署名 IPA を作る。artifact に残すのは AAB だけで、IPA は job の外に出さない | **既定は送らない**（下表） |
 
@@ -41,8 +41,12 @@ iOS の最初の profile は、人が `deliver.yml` を main で流して作る�
 1. `target=prod`・`profile_only` で流す。Apple 側に App ID と profile を作って止まる。ビルドも配布もしない
 2. `target=prod`・`dry_run` で流す。両方の OS のビルドと署名を確かめる。配らない
 3. `target=prod` で流す。両方の OS を FAD の本番のテスターへ配る
+4. 両方の OS が届いたのを見てから、リポジトリの変数 `AUTO_DELIVER` を `true` にする。ここから自動の配布が始まる
 
-`deliver.yml` が main に入った瞬間にも push の配布が動く。profile が無い間は、前提の確認が赤で止まり、何も配らない。
+`AUTO_DELIVER` が `true` になるまで、`main` への push と毎日の `ios-device-sync.yml`（日本時間 12:07）からは、iOS も Android も配らない。実行結果のページに「配っていない（自動の配布を止めている）」と出る。
+止めている間に `main` へ入った変更は、`true` にしても後から配られない。次の push を待つか、3 をもう一度流す。
+
+`deliver.yml` が main に入った瞬間にも push の実行が動く。profile が無い間は、前提の確認が赤で止まる。
 `profile_only` も、前提の確認で Google の認証・Firebase の iOS のアプリとグループ・配布用の証明書がそろっていなければ、作らずに止まる。
 `provision_ios` を選ぶと、profile を作った後にそのまま配る。端末を足す時に使う。
 
@@ -52,7 +56,7 @@ iOS の最初の profile は、人が `deliver.yml` を main で流して作る�
 |---|---|---|
 | ふだんの PR | 何もしない（`ci.yml`） | 型・単体・e2e だけ。アプリは配らない |
 | 配布に関わるファイルを変えた PR | 何もしない（`deliver.yml` が dry run で動く） | 前提の確認と、そろっている OS のビルドと署名の検査だけ。配らず、成果物も残さない |
-| main に入った後 | 何もしない（`deliver.yml`） | FAD の本番のテスターへ両方の OS が届く |
+| main に入った後 | 何もしない（`deliver.yml`） | `AUTO_DELIVER` が `true` なら、FAD の本番のテスターへ両方の OS が届く |
 | ストアへ出す直前 | `deliver.yml` を main で `target=prod`・`stores` | FAD に加えて、Google Play と TestFlight の内部テストへ送る。審査と公開は人が各コンソールで行う |
 | 配らずに全部確かめたい | `deliver.yml` を main で `dry_run` | Google の認証と Firebase の登録まで見て、ビルドと署名を確かめる。`provision_ios` を一緒に選んでも、Apple 側には何も作らない |
 
@@ -61,6 +65,7 @@ iOS の最初の profile は、人が `deliver.yml` を main で流して作る�
 | 表示 | 直し方 |
 |---|---|
 | 足りない（android / ios） | 名前の出た物を用意して「全部を再実行」。iOS の最初の profile を `provision_ios` の実行で作った時は、その実行が両方の OS を配るので、止まった方の再実行は要らない |
+| 配っていない（自動の配布を止めている） | 最初の配布を確かめる前なら直さなくてよい。確かめた後なら `AUTO_DELIVER` を `true` にする |
 | 配っていない（main に新しい配布がある） | 直さなくてよい。新しい方が届く。`provision_ios` で流した物なら、今の main で流し直す |
 | 配っていない（main の新しい配布が成功せずに終わっている） | 表示された番号の実行を再実行する。この実行からは配らない |
 | 配布の実行の一覧にこの実行が無い | 少し待って再実行する |

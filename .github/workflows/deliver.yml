@@ -19,6 +19,9 @@ run-name: ${{ inputs.device_digest && format('Deliver (device sync {0})', inputs
 #   その新しい配布が失敗か取り消しで終わっていれば、どちらも届かないので赤で終わって知らせる
 # - 頼んで流した実行と再実行は push と別の列なので、待っている push を置き換えない
 #
+# 確かめる前に届かないための決まり:
+# - リポジトリの変数 AUTO_DELIVER が true になるまで、push と端末の確認の定期実行からは配らない。人が流した実行は配れる
+#
 # 無駄に回さないための決まり:
 # - アプリに入る物が変わった push だけで動く。文書・テスト・Web だけの変更では動かない
 # - iOS の archive は1回。同じ archive から AdHoc 用と App Store 用の2つを書き出す
@@ -124,6 +127,8 @@ env:
   # push と PR の時は inputs が空
   TARGET: ${{ inputs.target || 'prod' }}
   TO_STORES: ${{ inputs.target == 'prod' && inputs.stores == true }}
+  # 空なら自動の配布を止める（scripts/deliver-current.sh）。最初の配布を人が確かめた後に true にする
+  AUTO_DELIVER: ${{ vars.AUTO_DELIVER }}
   DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run == true }}
   # 同じコミットを二重に配らないための目印。端末を足す時は同じコミットを配り直すのが目的なので、実行ごとに分ける
   DELIVERY_KEY: ${{ inputs.provision_ios && format('{0}/{1}', github.sha, github.run_id) || github.sha }}

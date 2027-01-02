@@ -372,6 +372,9 @@ test('the values that decide when and what to deliver are fixed', () => {
   cancel-in-progress: \${{ github.event_name == 'pull_request' }}
 `);
   has("\n  DELIVERY_KEY: ${{ inputs.provision_ios && format('{0}/{1}', github.sha, github.run_id) || github.sha }}\n");
+  // permissions を書いていない job は、この権限で動く
+  has('\npermissions:\n  contents: read\n\nconcurrency:\n');
+  has('\n  AUTO_DELIVER: ${{ vars.AUTO_DELIVER }}\n');
   // 知らせる job は、ほかの全部の job の結果を見る
   const jobs = jobsOf(text), others = jobs.map(x => x.name).filter(x => x !== 'notify');
   const needs = jobs.find(x => x.name === 'notify').text.match(/^ {4}needs: \[(.*)\]$/m)[1].split(', ');
@@ -433,6 +436,29 @@ test('iOS is still checked when Android was skipped, but only on a dry run', () 
   assert.equal(run('skipped', 'false'), false);
   assert.equal(run('skipped', 'false', 'ios'), true);
   for (const dry of ['true', 'false']) assert.equal(run('failure', dry), false);
+});
+
+test('nothing is delivered automatically until AUTO_DELIVER is true', t => {
+  // gh は偽物を渡さない。呼べば落ちる
+  const run = (GITHUB_EVENT_NAME, GITHUB_ACTOR, env = {}) => {
+    const r = runScript(t, 'scripts/deliver-current.sh', { env: { GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: '12', GITHUB_EVENT_NAME, GITHUB_ACTOR, ...env } });
+    return [r.status, r.output, r.summary.includes('配っていない（自動の配布を止めている')];
+  };
+  const held = [0, 'current=false\n', true], go = [0, 'current=true\n', false];
+  for (const AUTO_DELIVER of ['', 'false']) {
+    assert.deepEqual(run('push', 'owner', { AUTO_DELIVER }), held);
+    assert.deepEqual(run('workflow_dispatch', 'github-actions[bot]', { AUTO_DELIVER }), held);
+    // 人が流した実行は、止めている間の push に追い越されない
+    assert.deepEqual(run('workflow_dispatch', 'owner', { AUTO_DELIVER }), go);
+    // iOS が届いた後なら、Android も届ける
+    assert.deepEqual(run('push', 'owner', { AUTO_DELIVER, ONLY_SUCCEEDED: 'true' }), go);
+  }
+  // 端末の確認は、bot の名前で起動する
+  const sync = withoutComments(readWorkflow('ios-device-sync.yml'));
+  assert.match(sync, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  // 止まれば、作る job も配る job も動かない
+  const needs = { preflight: { result: 'success', outputs: { current: 'false', ios_ready: 'true', android_ready: 'true', dry_run: 'false' } }, android: { result: 'skipped' }, ios: { result: 'skipped', outputs: {} } };
+  for (const name of ['android', 'ios', 'ios-profile', 'android-deliver']) assert.equal(jobRuns(name, { inputs: {}, needs }), false, name);
 });
 
 test('profile_only makes the profile and nothing else', () => {
@@ -538,16 +564,16 @@ function runScript(t, script, { env = {}, gh = 'exit 1', git = 'exit 1' }) {
     cwd: source, encoding: 'utf8',
     env: { PATH: `${dir}:${path.dirname(process.execPath)}:${process.env.PATH}`, HOME: dir, GITHUB_OUTPUT: path.join(dir, 'output'), GITHUB_STEP_SUMMARY: path.join(dir, 'summary'), DELIVER_MISSING: path.join(dir, 'missing'), ...env },
   });
-  return { ...result, output: readFileSync(path.join(dir, 'output'), 'utf8'), missing: readFileSync(path.join(dir, 'missing'), 'utf8') };
+  return { ...result, output: readFileSync(path.join(dir, 'output'), 'utf8'), summary: readFileSync(path.join(dir, 'summary'), 'utf8'), missing: readFileSync(path.join(dir, 'missing'), 'utf8') };
 }
 
 test('a delivery stops when a newer push run exists, also on a rerun', t => {
   // newest は一覧の先頭の実行。--jq の絞り込みも本物の jq で動かす
-  const run = (newest, { event = 'push', ref = 'refs/heads/main', ONLY_SUCCEEDED, succeeded = newest } = {}) => {
+  const run = (newest, { event = 'push', ref = 'refs/heads/main', ONLY_SUCCEEDED, succeeded = newest, AUTO_DELIVER = 'true' } = {}) => {
     const list = x => `'${JSON.stringify({ workflow_runs: x ? [x] : [] })}'`;
     const r = runScript(t, 'scripts/deliver-current.sh', {
       gh: `list=${list(newest)}\ncase "$*" in *status=success*) list=${list(succeeded)};; esac\nwhile [ "$1" != --jq ]; do shift; done\nprintf '%s' "$list" | jq -r "$2"`,
-      env: { GITHUB_REF: ref, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: '12', GITHUB_EVENT_NAME: event, ...(ONLY_SUCCEEDED && { ONLY_SUCCEEDED }) },
+      env: { GITHUB_REF: ref, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: '12', GITHUB_EVENT_NAME: event, AUTO_DELIVER, ...(ONLY_SUCCEEDED && { ONLY_SUCCEEDED }) },
     });
     return [r.status, r.output];
   };
@@ -577,7 +603,7 @@ test('a delivery stops when a newer push run exists, also on a rerun', t => {
   const send = jobsOf(withoutComments(readWorkflow('deliver.yml'))).find(x => x.name === 'android-deliver').text;
   assert.match(send, /id: current\n {8}env:\n.*\n {10}ONLY_SUCCEEDED: \$\{\{ github\.run_attempt == 1 && inputs\.platform != 'android' \}\}\n/);
   // 一覧を読めない時は、配ってよい事にしない
-  const broken = runScript(t, 'scripts/deliver-current.sh', { env: { GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: '12', GITHUB_EVENT_NAME: 'workflow_dispatch' } });
+  const broken = runScript(t, 'scripts/deliver-current.sh', { env: { GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: '12', GITHUB_EVENT_NAME: 'workflow_dispatch', AUTO_DELIVER: 'true' } });
   assert.notEqual(broken.status, 0);
   assert.equal(broken.output, '');
 });
