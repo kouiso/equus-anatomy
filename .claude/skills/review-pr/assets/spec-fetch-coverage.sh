@@ -74,11 +74,20 @@ issue_refs() {
     sed -E 's#(\#[0-9]+)/#\1 #g' <<<"$text" \
       | grep -oE '(^|[^A-Za-z0-9_./#-])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' \
       | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+'
-    { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$(drop_parens <<<"$text")"
+    { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs(:?[[:space:]]+|[[:space:]]*：[[:space:]]*)$item(([[:space:]]*(,|、|/|と|・)[[:space:]]*|[[:space:]]+)$item)*" <<<"$(drop_parens <<<"$text")"
       grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<<"$text"
-      grep -oiE "((^|[^A-Za-z])Parent|親)[^0-9#]{0,8}$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$text"
+      grep -oiE "((^|[^A-Za-z])Parent|親)[^0-9#]{0,8}$item(([[:space:]]*(,|、|/|と|・)[[:space:]]*|[[:space:]]+)$item)*" <<<"$text"$'\n'"$(drop_parens <<<"$text")"
     } | grep -oE "$num" | sed "s|^#|$1#|"
   } | sort -u
+}
+# 雛形は親を本文に書かせないので、親は API を正とする。「親が無い」応答だけを無しにし、ほかの失敗は 1 で返す
+parent_of() {
+  local out ref
+  if out=$(gh api "repos/${1%%\#*}/issues/${1##*\#}/parent" 2>/dev/null); then
+    ref=$(printf '%s' "$out" | jq -r '.html_url | capture("github\\.com/(?<r>[^/]+/[^/]+)/issues/(?<n>[0-9]+)$") | "\(.r)#\(.n)"' 2>/dev/null) && [ -n "$ref" ] && printf '%s\n' "$ref"
+  else
+    [ "$(printf '%s' "$out" | jq -r .message 2>/dev/null)" = "No parent issue found" ]
+  fi
 }
 # 別の repo の同じ番号が上書きし合わないよう、ファイル名に repo を入れる
 issue_file() { local r="${1%%\#*}"; printf '%s/issue-%s-%s' "$OUT" "${r//\//__}" "${1##*\#}"; }
@@ -96,7 +105,7 @@ mapfile -t BODYISSUES < <( { jq -r .body "$pr_json"; \
     bodies "$OUT/pr-inline.json"; \
     bodies "$OUT/pr-reviews.json"; } | issue_refs "$REPO" )
 
-declare -A SEEN FAILED COMMENT_FAILED FETCHED
+declare -A SEEN FAILED COMMENT_FAILED PARENT_FAILED FETCHED
 SEEN["$REPO#$PR"]=1   # PR 自身への参照は linked issue に数えない
 ALLISSUES=()
 for i in "${ISSUES[@]}" "${BODYISSUES[@]}"; do
@@ -117,11 +126,12 @@ for depth in 1 2; do
     FETCHED[$ref]=1   # 出力先には前の回のファイルが残るので、取ったかはファイルの有無で見ない
     gh api "repos/$irepo/issues/$inum/comments" --paginate \
       > "$f-comments.json" 2>/dev/null && complete_json "$f-comments.json" || COMMENT_FAILED[$ref]=1  # 本文と取れた分は残して参照と URL を拾う
+    parent=$(parent_of "$ref") || PARENT_FAILED[$ref]=1
     while read -r sub; do
       [ -z "$sub" ] && continue
       [ -n "${SEEN[$sub]:-}" ] && continue
       SEEN[$sub]=1; ALLISSUES+=("$sub"); next+=("$sub")
-    done < <( { jq -r '.body // ""' "$f.json"; bodies "$f-comments.json"; } | issue_refs "$irepo" )
+    done < <( printf '%s\n' "$parent"; { jq -r '.body // ""' "$f.json"; bodies "$f-comments.json"; } | issue_refs "$irepo" )
   done
   frontier=("${next[@]}")
   [ ${#frontier[@]} -eq 0 ] && break
@@ -141,6 +151,9 @@ for ref in "${ALLISSUES[@]}"; do
   fi
   t=$(jq -r .title "$f.json")
   add_row "linked issue (body)" "$ref — $t" "✅ fetched"
+  if [ -n "${PARENT_FAILED[$ref]:-}" ]; then
+    add_gap "linked issue (parent)" "$ref" "❌ 取得できず"
+  fi
   if [ -n "${COMMENT_FAILED[$ref]:-}" ]; then
     add_row "linked issue (comments)" "$ref" "❌ 取得できず"
     gaps=$((gaps+1))

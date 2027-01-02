@@ -34,10 +34,19 @@ keyword_refs() {
   # 並びの途中の Issue URL を飛ばさないと、その後ろの番号が落ちる
   local item="(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+(#issuecomment-[0-9]+)?|$num)"
   text=$(cat)
-  { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$(drop_parens <<<"$text")"
+  { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs(:?[[:space:]]+|[[:space:]]*：[[:space:]]*)$item(([[:space:]]*(,|、|/|と|・)[[:space:]]*|[[:space:]]+)$item)*" <<<"$(drop_parens <<<"$text")"
     grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<<"$text"
-    grep -oiE "((^|[^A-Za-z])Parent|親)[^0-9#]{0,8}$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$text"
+    grep -oiE "((^|[^A-Za-z])Parent|親)[^0-9#]{0,8}$item(([[:space:]]*(,|、|/|と|・)[[:space:]]*|[[:space:]]+)$item)*" <<<"$text"$'\n'"$(drop_parens <<<"$text")"
   } | grep -oE "$num" | sed "s|^#|$1#|"
+}
+# 雛形は親を本文に書かせないので、親は API を正とする。「親が無い」応答だけを無しにし、ほかの失敗は 1 で返す
+parent_of() {
+  local out ref
+  if out=$(gh api "repos/${1%%\#*}/issues/${1##*\#}/parent" 2>/dev/null); then
+    ref=$(printf '%s' "$out" | jq -r '.html_url | capture("github\\.com/(?<r>[^/]+/[^/]+)/issues/(?<n>[0-9]+)$") | "\(.r)#\(.n)"' 2>/dev/null) && [ -n "$ref" ] && printf '%s\n' "$ref"
+  else
+    [ "$(printf '%s' "$out" | jq -r .message 2>/dev/null)" = "No parent issue found" ]
+  fi
 }
 URLRE='https?://[^ )>"'"'"'`]+'
 emit_urls() {  # $1=label $2=text
@@ -86,13 +95,17 @@ for PR in "$@"; do
       echo "  紐づくIssue: $irepo#$inum — $(printf '%s' "$ib" | jq -r .title)"
       echo "    本文 [ ] / コメント ${n}件 [ 0/${n} ]  ← 本文だけでは仕様やない。決定はコメントに載る"; bump
       emit_urls "  Issue#${inum}の外部リンク" "$(printf '%s' "$ib" | jq -r '.body // ""')"
-      # Issue 本文が参照する親 Issue（Refs: / #NNNN / URL）も分母に入れる。別の repo の番号は repo ごと持つ
+      # 親 Issue は API の親と、Issue 本文が参照する番号（Refs: / #NNNN / URL）の両方を分母に入れる。別の repo の番号は repo ごと持つ
       pnum='([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+'
       purl='https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+'
       pitem="($purl(#issuecomment-[0-9]+)?|$pnum)"
-      printf '%s' "$ib" | jq -r '.body // ""' | grep -oE "(Refs?|Parent|親)[^0-9]{0,8}$pitem(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$pitem)*|$purl" \
-        | grep -oE "$purl|$pnum" | sed -E "s|https?://github\.com/([^/]+/[^/]+)/issues/|\1#|; s|^#|$irepo#|" | sort -u | while read -r p; do
-            [ "$p" = "$irepo#$inum" ] && continue
+      parent=$(parent_of "$irepo#$inum") || { echo "    !! $irepo#$inum の親を取得できない"; fail; }
+      ibody=$(printf '%s' "$ib" | jq -r '.body // ""')
+      # 括弧の中の URL を落とさないように、元の本文と括弧を消した本文の両方を読む
+      { printf '%s\n' "$ibody"; drop_parens <<<"$ibody"; } | grep -oE "(Refs?|Parent|親)[^0-9]{0,8}$pitem(([[:space:]]*(,|、|/|と|・)[[:space:]]*|[[:space:]]+)$pitem)*|$purl" \
+        | grep -oE "$purl|$pnum" | sed -E "s|https?://github\.com/([^/]+/[^/]+)/issues/|\1#|; s|^#|$irepo#|" \
+        | { cat; printf '%s\n' "$parent"; } | sort -u | while read -r p; do
+            [ -z "$p" ] || [ "$p" = "$irepo#$inum" ] && continue
             pn=$(count "repos/${p%%\#*}/issues/${p##*\#}/comments") || fail
             echo "    親Issue: $p — 本文 [ ] / コメント ${pn}件 [ 0/${pn} ]"; bump
           done

@@ -361,7 +361,7 @@ describe('review-pr skill の取得の道具', () => {
   const PARTIAL = '[{"body":"Refs o/z#9 https://example.com/partial"},{"body":"https://exa'
 
   // 本物の GitHub に触れないように、PATH の先頭へ偽の gh を置いて流す
-  const run = (script: string, args: string[], prBody: string, failIssue = false, chain: Record<string, string> = {}, comments: unknown[] = [], broken: Record<string, Failure> = {}, leftover: Record<string, string> = {}, pages: Record<string, unknown[][]> = {}) => {
+  const run = (script: string, args: string[], prBody: string, failIssue = false, chain: Record<string, string> = {}, comments: unknown[] = [], broken: Record<string, Failure> = {}, leftover: Record<string, string> = {}, pages: Record<string, unknown[][]> = {}, parentIssues: Record<string, string> = {}) => {
     const dir = mkdtempSync(join(tmpdir(), 'review-pr-'))
     const fake = `#!/usr/bin/env node
 const a = process.argv.slice(2)
@@ -382,6 +382,16 @@ if (a[0] === 'pr' && a[1] === 'view') out({ title: 't', body: ${JSON.stringify(p
 else if (a[0] === 'issue') {
   if (${failIssue}) process.exit(1)
   out({ number: Number(a[2]), title: 'title of ' + repo, body: ${JSON.stringify(chain)}[a[2]] ?? '', state: 'OPEN' })
+} else if (a[0] === 'api' && a[1].endsWith('/parent')) {
+  // 親が無い Issue には本物の GitHub も 404 を返す。値が Not Found の時は、Issue が見えない時の 404
+  const ref = ${JSON.stringify(parentIssues)}[a[1].split('/')[4]]
+  if (ref && ref !== 'Not Found') {
+    const [r, n] = ref.split('#')
+    out({ number: Number(n), html_url: 'https://github.com/' + r + '/issues/' + n })
+  } else {
+    out({ message: ref ?? 'No parent issue found', status: '404' })
+    process.exit(1)
+  }
 } else if (a[0] === 'api' && jqAt < 0 && pagesOf(a[1])) {
   // 本物の gh の --paginate と同じように、ページの配列を続けて出す
   for (const page of pagesOf(a[1])) out(page)
@@ -486,20 +496,20 @@ else if (a[0] === 'issue') {
     for (const n of [11, 12, 13]) expect(result.stdout).toContain(`o/r#${n} — title of`)
   })
 
-  it('同じ行で Issue の URL の後に並んだ番号も拾う', () => {
-    const line = 'Refs https://github.com/o/a/issues/1 #2, https://github.com/o/b/issues/3#issuecomment-9 #4\nParent: https://github.com/o/c/issues/6 #8'
-    const expected = ['o/a#1', 'o/r#2', 'o/b#3', 'o/r#4', 'o/c#6', 'o/r#8']
-    const spec = run('spec-fetch-coverage.sh', ['o/r', '1'], line)
-    const denominator = run('coverage-denominator.sh', ['o/r', '1'], line.split('\n')[0] ?? '')
-    for (const ref of expected) expect(spec.stdout).toContain(`${ref} — title of`)
-    for (const ref of expected.slice(0, 4)) expect(denominator.stdout).toContain(`紐づくIssue: ${ref} `)
-    const linked = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs #5', false, { '5': line })
-    const parents = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #5', false, { '5': line })
-    for (const ref of expected) {
-      expect(linked.stdout).toContain(`${ref} — title of`)
-      expect(parents.stdout).toContain(`親Issue: ${ref} `)
-    }
-    expect(parents.stdout).not.toContain('#issuecomment')
+  // 道具を1回流すたびに偽の gh と jq を何十回も起こすので、1つの試験で流すのは1回にする
+  const URL_LINE = 'Refs https://github.com/o/a/issues/1 #2, https://github.com/o/b/issues/3#issuecomment-9 #4\nParent: https://github.com/o/c/issues/6 #8'
+  const URL_REFS = ['o/a#1', 'o/r#2', 'o/b#3', 'o/r#4', 'o/c#6', 'o/r#8']
+
+  it.each([
+    ['spec-fetch-coverage.sh', 'PR の本文', URL_LINE, {}, ''],
+    ['spec-fetch-coverage.sh', 'Issue の本文', 'Refs #5', { '5': URL_LINE }, ''],
+    ['coverage-denominator.sh', 'PR の本文', URL_LINE, {}, '紐づくIssue: '],
+    ['coverage-denominator.sh', 'Issue の本文', 'Refs #5', { '5': URL_LINE }, '親Issue: '],
+  ] as [string, string, string, Record<string, string>, string][])('同じ行で Issue の URL の後に並んだ番号も拾う（%s、%s）', (script, _where, body, chain, label) => {
+    const result = run(script, ['o/r', '1'], body, false, chain)
+    for (const ref of URL_REFS) expect(result.stdout).toContain(label ? `${label}${ref} ` : `${ref} — title of`)
+    expect(result.stdout).not.toContain('親Issue: o/r#5 ')
+    if (label === '親Issue: ') expect(result.stdout).not.toContain('#issuecomment')
   })
 
   it('分母の親 Issue も、並んだ番号を全部数える', () => {
@@ -664,6 +674,65 @@ else if (a[0] === 'issue') {
     const result = run('coverage-denominator.sh', ['o/r', '1'], '親 PBI: #12\nParent: #7 / #8\ntransparent #123')
     for (const n of [12, 7, 8]) expect(result.stdout).toContain(`紐づくIssue: o/r#${n} `)
     expect(result.stdout).not.toContain('o/r#123')
+  })
+
+  const withParents = (script: string, body: string, parents: Record<string, string>, broken: Record<string, Failure> = {}, chain: Record<string, string> = {}) =>
+    run(script, ['o/r', '1'], body, false, chain, [], broken, {}, {}, parents)
+
+  it.each([
+    ['Closes #277', { '277': 'o/r#254' }, ['o/r#254']],
+    ['Refs #267 — 実機での確認が残る', { '267': 'o/r#256' }, ['o/r#256']],
+    ['Refs #263\nRefs #267\nRefs #271', { '263': 'o/r#255', '267': 'o/r#256', '271': 'o/r#257' }, ['o/r#255', 'o/r#256', 'o/r#257']],
+    ['Refs #361', { '361': 'o/r#55' }, ['o/r#55']],
+    ['Refs #66 / #72 / #176', { '176': 'o/x#173' }, ['o/x#173']],
+  ] as [string, Record<string, string>, string[]][])('本文に書いていない親を API から足す（%s）', (body, parents, expected) => {
+    const spec = withParents('spec-fetch-coverage.sh', body, parents)
+    const denominator = withParents('coverage-denominator.sh', body, parents)
+    for (const ref of expected) {
+      expect(spec.stdout).toContain(`${ref} — title of`)
+      expect(denominator.stdout).toContain(`親Issue: ${ref} `)
+    }
+    expect(spec.status).toBe(0)
+    expect(denominator.status).toBe(0)
+  })
+
+  it.each(['page1', 'cut', 'Not Found'] as const)('親の取得の失敗（%s）は、親が無い扱いにしない', (mode) => {
+    const parents: Record<string, string> = mode === 'Not Found' ? { '5': mode } : {}
+    const broken: Record<string, Failure> = mode === 'Not Found' ? {} : { 'repos/o/r/issues/5/parent': mode }
+    const spec = withParents('spec-fetch-coverage.sh', 'Refs #5', parents, broken)
+    expect(spec.stdout).toContain('| linked issue (parent) | o/r#5 | ❌ 取得できず |')
+    expect(spec.status).toBe(3)
+    const denominator = withParents('coverage-denominator.sh', 'Refs #5', parents, broken)
+    expect(denominator.stdout).toContain('o/r#5 の親を取得できない')
+    expect(denominator.status).toBe(1)
+  })
+
+  it('分母は Issue の本文の Refs の番号の後ろに括弧の説明があっても、次の番号を拾う', () => {
+    const chain = { '5': 'Refs: #7（説明）、#8\n[資料](https://github.com/o/z/issues/4)' }
+    const result = withParents('coverage-denominator.sh', 'Refs #5', {}, {}, chain)
+    for (const ref of ['o/r#7', 'o/r#8', 'o/z#4']) expect(result.stdout).toContain(`親Issue: ${ref} `)
+  })
+
+  it.each([
+    'Refs #11 と #12',
+    'Refs #11・#12',
+    'Refs #11（説明）と #12',
+    'Refs：#11、#12',
+    '親: #11（説明）、#12',
+    'Parent: #11 (x)・#12',
+    '親 #11と#12',
+  ])('PR の本文の並んだ番号は、区切りと説明があっても2件目を拾う（%s）', (body) => {
+    const spec = run('spec-fetch-coverage.sh', ['o/r', '1'], body)
+    const denominator = run('coverage-denominator.sh', ['o/r', '1'], body)
+    for (const n of [11, 12]) {
+      expect(spec.stdout).toContain(`o/r#${n} — title of`)
+      expect(denominator.stdout).toContain(`紐づくIssue: o/r#${n} `)
+    }
+  })
+
+  it('分母の親 Issue も、と や ・ で区切った番号を全部数える', () => {
+    const result = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #5', false, { '5': '親: #7 と #8・#9' })
+    for (const n of [7, 8, 9]) expect(result.stdout).toContain(`親Issue: o/r#${n} `)
   })
 
   it('分母に取れない物がある時は 1 で終わる', () => {
