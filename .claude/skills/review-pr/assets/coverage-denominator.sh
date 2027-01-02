@@ -24,15 +24,19 @@ count(){
   out=$(gh api "$1" --paginate --jq '.[] | 1') || { echo '?'; return 1; }
   printf '%s' "$out" | grep -c . || true
 }
-# Refs の行に並んだ番号を全部と、閉じる語のすぐ後の番号1つを、owner/repo#番号 の形で出す。番号だけの形は $1 の repo
+# 番号の後ろの（説明）で並びが切れると、次の番号が黙って落ちる。説明の中の番号は数えないので括弧ごと消す
+# C ロケールでも全角の括弧が消えるように、先に半角へ置き換える
+drop_parens() { sed -e 's/（/(/g' -e 's/）/)/g' -e :a -e 's/([^()]*)//g' -e ta; }
+# Refs と親の行に並んだ番号を全部と、閉じる語のすぐ後の番号1つを、owner/repo#番号 の形で出す。番号だけの形は $1 の repo
 # Closes #1 #2 で拾うのは #1 だけ。GitHub も番号ごとに閉じる語が要るので、そろえる
 keyword_refs() {
   local text num='([[:alnum:]_.-]+/[[:alnum:]_.-]+)?#[0-9]+'
   # 並びの途中の Issue URL を飛ばさないと、その後ろの番号が落ちる
   local item="(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+(#issuecomment-[0-9]+)?|$num)"
   text=$(cat)
-  { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$text"
+  { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$(drop_parens <<<"$text")"
     grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<<"$text"
+    grep -oiE "((^|[^A-Za-z])Parent|親)[^0-9#]{0,8}$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$text"
   } | grep -oE "$num" | sed "s|^#|$1#|"
 }
 URLRE='https?://[^ )>"'"'"'`]+'

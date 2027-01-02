@@ -641,6 +641,31 @@ else if (a[0] === 'issue') {
     }
   })
 
+  it.each(['page2', 'cut'] as const)('linked issue の本体が途中で切れて（%s）も、中の URL を表に残す', (mode) => {
+    const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs #5', false, {}, [], { 'issue:5': mode })
+    expect(result.stdout).toContain('| linked issue | o/r#5 | ❌ 取得できず |')
+    expect(result.stdout).toContain('https://example.com/partial')
+    expect(result.status).toBe(3)
+  })
+
+  it('Refs の番号の後ろに括弧の説明があっても次の番号を拾い、説明の中の番号は拾わない', () => {
+    const body = 'Refs #11（説明）、#2\n- Refs: #3 (x, #4), #5\nRefs #6（外（内 #4））、#7\nRefs #258（実機の確かめ #275 が残るので閉じない）'
+    const spec = run('spec-fetch-coverage.sh', ['o/r', '1'], body)
+    const denominator = run('coverage-denominator.sh', ['o/r', '1'], body)
+    for (const n of [11, 2, 3, 5, 6, 7, 258]) {
+      expect(spec.stdout).toContain(`o/r#${n} — title of`)
+      expect(denominator.stdout).toContain(`紐づくIssue: o/r#${n} `)
+    }
+    expect(spec.stdout).toContain('linked issues: 7 件')
+    for (const n of [4, 275]) expect(denominator.stdout).not.toContain(`o/r#${n} `)
+  })
+
+  it('分母も PR の本文の 親 PBI: #N と Parent: #N を数える', () => {
+    const result = run('coverage-denominator.sh', ['o/r', '1'], '親 PBI: #12\nParent: #7 / #8\ntransparent #123')
+    for (const n of [12, 7, 8]) expect(result.stdout).toContain(`紐づくIssue: o/r#${n} `)
+    expect(result.stdout).not.toContain('o/r#123')
+  })
+
   it('分母に取れない物がある時は 1 で終わる', () => {
     const result = run('coverage-denominator.sh', ['o/r', '1'], 'Refs o/other#88', true)
     expect(result.status).toBe(1)

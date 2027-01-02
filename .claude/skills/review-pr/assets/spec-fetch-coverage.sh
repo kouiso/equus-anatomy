@@ -57,6 +57,10 @@ for f in issues/$PR/comments:pr-conversation:会話コメント pulls/$PR/commen
   fi
 done
 
+# 番号の後ろの（説明）で並びが切れると、次の番号が黙って落ちる。説明の中の番号は数えないので括弧ごと消す
+# C ロケールでも全角の括弧が消えるように、先に半角へ置き換える
+drop_parens() { sed -e 's/（/(/g' -e 's/）/)/g' -e :a -e 's/([^()]*)//g' -e ta; }
+
 # issue の URL、owner/repo#番号、Refs #番号 を拾う。番号だけの形は $1（書かれた場所の repo）の issue とする
 # owner/repo の形は直前の文字を見て URL の断片を外す
 issue_refs() {
@@ -70,7 +74,7 @@ issue_refs() {
     sed -E 's#(\#[0-9]+)/#\1 #g' <<<"$text" \
       | grep -oE '(^|[^A-Za-z0-9_./#-])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' \
       | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+'
-    { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$text"
+    { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$(drop_parens <<<"$text")"
       grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<<"$text"
       grep -oiE "((^|[^A-Za-z])Parent|親)[^0-9#]{0,8}$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$text"
     } | grep -oE "$num" | sed "s|^#|$1#|"
@@ -109,7 +113,7 @@ for depth in 1 2; do
     irepo="${ref%%\#*}"; inum="${ref##*\#}"
     f=$(issue_file "$ref")
     gh issue view "$inum" --repo "$irepo" --json number,title,body,state \
-      > "$f.json" 2>/dev/null && complete_json "$f.json" || { FAILED[$ref]=1; rm -f "$f.json"; continue; }
+      > "$f.json" 2>/dev/null && complete_json "$f.json" || { FAILED[$ref]=1; continue; }  # 途中までの応答は残して、中の URL を表に出す
     FETCHED[$ref]=1   # 出力先には前の回のファイルが残るので、取ったかはファイルの有無で見ない
     gh api "repos/$irepo/issues/$inum/comments" --paginate \
       > "$f-comments.json" 2>/dev/null && complete_json "$f-comments.json" || COMMENT_FAILED[$ref]=1  # 本文と取れた分は残して参照と URL を拾う
