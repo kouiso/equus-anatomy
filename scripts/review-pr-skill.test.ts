@@ -267,8 +267,8 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     has('bot の指摘は作者の動きと分けて、表の2行目で見る')
     has('# 判定の後の bot の指摘（対象を選ぶために使う）')
     has('3本目は PR の会話欄の書き込み')
-    has('3本目は updated_at で比べる')
-    has('.user.login != "<REVIEWER_LOGIN>" and .created_at > "<SUBMITTED_AT>")')
+    has('1本目と3本目は updated_at で比べる')
+    has('.user.login != "<REVIEWER_LOGIN>" and .updated_at > "<SUBMITTED_AT>") | [.user.login, .updated_at, .path, .body]')
     has('.body != "" and .submitted_at > "<SUBMITTED_AT>")')
     has('次の表のどれかの条件を満たさない限り「未対応」')
     has('仕様の根拠（Issue・設計・依頼者の決定）があり、現物が返信どおり仕様である')
@@ -295,10 +295,10 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(approve).toContain('送ってから「未解決・未対応の数（N）」を数え直し')
   })
 
-  it('判定の後の行の指摘は、既存スレッドへの bot の返信も拾う', () => {
+  it('判定の後の行の指摘は、既存スレッドへの bot の返信と、後から書き換えた指摘も拾う', () => {
     const line = body.split('\n').find((entry) => entry.includes('pulls/<PR_NUMBER>/comments --jq \'.[] | select(.user.type == "Bot"')) ?? ''
     const filter = (line.match(/--jq '(.*)'$/)?.[1] ?? '').replace('<REVIEWER_LOGIN>', 'me').replace('<SUBMITTED_AT>', '2027-01-01T00:00:00Z')
-    const comment = (login: string, type: string, created_at: string, text: string) => ({ user: { login, type }, in_reply_to_id: 123, created_at, path: 'p', body: text })
+    const comment = (login: string, type: string, updated_at: string, text: string) => ({ user: { login, type }, in_reply_to_id: 123, created_at: '2026-12-31T00:00:00Z', updated_at, path: 'p', body: text })
     const input = JSON.stringify([
       comment('b', 'Bot', '2027-01-02T00:00:00Z', 'reply-finding'),
       comment('b', 'Bot', '2026-12-31T00:00:00Z', 'old'),
@@ -345,6 +345,17 @@ describe('review-pr skill の bot の指摘の数え方', () => {
     has('pageInfo { hasNextPage endCursor }')
     has('comments(first:100) { totalCount')
     has('`coderabbitai[bot]`')
+  })
+
+  it('人が始めたスレッドでも、返信に bot の指摘があれば bot のスレッドに数える', () => {
+    has('先頭だけでなく返信も見る')
+    has('bot の指摘が1つでもあるスレッドは、始めたのが人でも「bot のスレッド」にする')
+  })
+
+  it('4a でも、確かめの記録を送って数え直してから review を投稿する', () => {
+    const post = body.slice(body.indexOf('**Step 2 — Post.**'), body.indexOf('**Step 3 — Report.**'))
+    expect(post).toContain('記録を送る → 「未解決・未対応の数（N）」を数え直す → 本文の件数の行を合わせる → review を投稿する')
+    expect(post.indexOf('- 確かめの記録（')).toBeLessThan(post.indexOf('- New threads:'))
   })
 
   it('同じ login の記録はまねできると書き、今の head で確かめ直す', () => {

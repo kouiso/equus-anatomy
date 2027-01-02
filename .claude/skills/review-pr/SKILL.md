@@ -420,8 +420,8 @@ gh api --paginate repos/<OWNER>/<REPO>/issues/<PR_NUMBER>/comments --jq '.[] | [
 gh api graphql -f query='{ repository(owner:"<OWNER>", name:"<REPO>") { pullRequest(number: <PR_NUMBER>) { author { login } lastEditedAt editor { login } } } }'
 # 判定の後の bot の指摘（対象を選ぶために使う）。<SUBMITTED_AT> と <REVIEWER_LOGIN> は、上の review の submitted_at と、reviews の API が返す user.login
 # 1本目は行に付いた新しい指摘（既存スレッドへの返信も）、2本目は本文のある review、3本目は PR の会話欄の書き込み。本文を読み、指摘が無い物は数えない
-# bot は会話欄の同じ書き込みを後から書き換えるので、3本目は updated_at で比べる
-gh api --paginate repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/comments --jq '.[] | select(.user.type == "Bot" and .user.login != "<REVIEWER_LOGIN>" and .created_at > "<SUBMITTED_AT>") | [.user.login, .created_at, .path, .body] | @json'
+# bot は行の指摘と会話欄の同じ書き込みを後から書き換えるので、1本目と3本目は updated_at で比べる
+gh api --paginate repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/comments --jq '.[] | select(.user.type == "Bot" and .user.login != "<REVIEWER_LOGIN>" and .updated_at > "<SUBMITTED_AT>") | [.user.login, .updated_at, .path, .body] | @json'
 gh api --paginate repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/reviews --jq '.[] | select(.user.type == "Bot" and .user.login != "<REVIEWER_LOGIN>" and .body != "" and .submitted_at > "<SUBMITTED_AT>") | [.user.login, .submitted_at, .body] | @json'
 gh api --paginate repos/<OWNER>/<REPO>/issues/<PR_NUMBER>/comments --jq '.[] | select(.user.type == "Bot" and .user.login != "<REVIEWER_LOGIN>" and .updated_at > "<SUBMITTED_AT>") | [.user.login, .updated_at, .body] | @json'
 ```
@@ -985,7 +985,7 @@ query($owner:String!, $repo:String!, $pr:Int!, $endCursor:String) {
 
 - 1行が1スレッド。数は行数で数える（`--jq` はページごとに走るので `length` で数えない）。
 - `--paginate` はスレッドのページだけを送る。`comments.totalCount` が取れた件数より多いスレッドは、`gh api --paginate repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/comments` で残りの返信を読む。
-- bot は先頭のコメントの `author.__typename` が `Bot` かで見分ける。同じ bot の login は GraphQL では `coderabbitai`、REST では `coderabbitai[bot]` なので、突き合わせる時は `[bot]` を外す。
+- bot は `author.__typename` が `Bot` かで見分ける。先頭だけでなく返信も見る。bot の指摘が1つでもあるスレッドは、始めたのが人でも「bot のスレッド」にする（指摘の無い返信は数えない）。同じ bot の login は GraphQL では `coderabbitai`、REST では `coderabbitai[bot]` なので、突き合わせる時は `[bot]` を外す。
 
 **未解決・未対応の数（N）**は次の合計で、どの判定の本文にもこの数を書く（Phase 3e）。同じ指摘は1回だけ数え、`isOutdated` の分は内数を添える。
 
@@ -1572,11 +1572,11 @@ Before posting, run the bot-finding refresh whose canonical procedure is in 2d. 
 **Step 1 — Return the review text.** Step build-v のコードブロックを返事に書く。調整事項（リリース順や仕様判断）はコードブロックの外に書き、GitHub には送らない。
 
 **Step 2 — Post.**
+- 確かめの記録（Phase 4c の「仕様確認のみ」「誤検知」「直さない（理由を確認済み）」）: スレッドがある指摘はそのスレッドへの返信に、無い指摘は PR の会話欄に元の書き込みの URL を付けて、`レビュー役の確かめ: <判定>／<根拠>／<見た head>／<確かめた会話と子分の ID>` と書く。子分でなければ子分の ID は「なし」、ID を出せない AI は確かめた日時を書く。確かめの記録がある回は、どの `event` でも、記録を送る → 「未解決・未対応の数（N）」を数え直す → 本文の件数の行を合わせる → review を投稿する、の順にする。
 - Common payload（4a と 4b の両方でこの形を使う）: `comments[]` には新規コメントだけを入れる。各要素は `path`・`line`・`side`・`body`。`side` は差分から行番号と一緒に求め、追加行と変更後に残る文脈行は `RIGHT`、削除行は `LEFT` にする。suggestion や指摘が複数行にわたる時は `start_line`・`start_side` も付け、`line`・`side` は範囲の終了行とその側、`start_line`・`start_side` は開始行とその側にする（`line` だけだと終了行の1行だけが対象になる）。1行だけなら `start_line` は付けない。削除行を `RIGHT` にしてはいけない。範囲が削除行と追加行にまたがって1組の側で表せない時は、指摘を分ける。既存のボットのスレッドへの返信は `comments[]` に入れず、下の返信 API で別に送る。
 - Body coverage: 行に結べない指摘は `body` に題・根拠・直し方を書く。`comments[]` が空でも、作者にはこの body で修正理由が届く。既存のボットのスレッドに根拠がある時は、そのスレッドへの返信でも同じ根拠を補う。
 - New threads: one `POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で確かめたレビュー対象 head）, `body`（Step build-v で決めた物だけ）, `event`, `comments[]` (Common payload). `event` は MUST か SHOULD があれば `REQUEST_CHANGES`、無ければ `COMMENT`。自分の PR など `REQUEST_CHANGES` が使えない時は `COMMENT`。`event` を必ず付けて、pending にしない。新規コメントが0件でも（残りが全部返信か重複除外でも）、MUST か SHOULD があれば `comments[]` を空にして `body` と `event` 付きで投稿する。重複で投稿を省いた分・投稿済みの分・返信に回した分の MUST・SHOULD が1件以上あれば、新規コメントの有無に関わらず、`body` に `must N 件・should N 件（既存スレッドと重複: <thread URL>）` と書く。`Cross-review unavailable:` の回か異議が残った回で must が 0 件の時は、should の数だけ書く。前の review の本文だけに書いてある、行が無い分はこの N に入れず、2e の1行（題と前の review の URL）で書く。返信用の API は判定を作らないので、返信だけで終えない。
 - Reply to an existing bot thread (from Phase 3b.5): REST `POST /repos/<O>/<R>/pulls/<N>/comments/<COMMENT_ID>/replies` with `@<author>` mention.
-- 確かめの記録（Phase 4c の「仕様確認のみ」「誤検知」「直さない（理由を確認済み）」）: スレッドがある指摘はそのスレッドへの返信に、無い指摘は PR の会話欄に元の書き込みの URL を付けて、`レビュー役の確かめ: <判定>／<根拠>／<見た head>／<確かめた会話と子分の ID>` と書く。子分でなければ子分の ID は「なし」、ID を出せない AI は確かめた日時を書く。
 
 **Step 3 — Report.** `投稿済み: [<TAG>] <1 行 title> — <thread URL>` を1件ずつ。最後に件数と `投稿済み一覧:` の番号付き本文。
 
