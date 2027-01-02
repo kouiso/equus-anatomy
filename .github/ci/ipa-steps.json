@@ -29,12 +29,13 @@
   "deliver.yml:android-deliver": {
     "64601332600a3ec3": "steps より前",
     "64139ab25b100f10": "actions/checkout",
-    "f6e7d3a2dc94dc4e": "actions/setup-node",
+    "f610ee329fa726e2": "actions/setup-node",
     "552be52a3eeaf8a7": "Stop if a newer delivery exists",
     "5cefdb73c02ad34d": "equus-android${{ env.TARGET == 'stg' && '-stg' || '' }}-release.apk",
     "83d68305f3baa326": "google-github-actions/auth",
     "76cfb0a63d609aae": "Reuse the release of the same commit",
-    "b299145252996d38": "Distribute to Firebase App Distribution",
+    "cb32815c3e9febb2": "Distribute to Firebase App Distribution",
+    "3440a29e40ad15d4": "Mark the FAD delivery as done",
     "b0ac621c62da2c5e": "equus-android-release.aab",
     "cf32593b5602e16c": "ruby/setup-ruby",
     "15cbaf61de8e9be4": "Send AAB to Google Play (internal track)"
@@ -68,7 +69,7 @@
   },
   "files": {
     "fastlane/Fastfile": "81e11421a722ca0d",
-    "scripts/deliver-current.sh": "4c4db39cd6d564d0",
+    "scripts/deliver-current.sh": "d8e13de25f7291c3",
     "scripts/fad-release.mjs": "51750cc2b13f3214",
     "scripts/fad-devices.sh": "c1f9450fb058076c"
   }

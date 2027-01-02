@@ -619,18 +619,28 @@ function runScript(t, script, { env = {}, gh = 'exit 1', git = 'exit 1' }) {
   return { ...result, output: readFileSync(path.join(dir, 'output'), 'utf8'), summary: readFileSync(path.join(dir, 'summary'), 'utf8'), missing: readFileSync(path.join(dir, 'missing'), 'utf8') };
 }
 
+// 実行の一覧と、実行ごとの job の一覧を返す偽の gh。絞り込みは本物の jq で動かす
+function currentOf(t, runs, { event = 'push', ref = 'refs/heads/main', number = 12, ONLY_SUCCEEDED, AUTO_DELIVER = 'true', jobs = 'cat "$F"' } = {}) {
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'equus-runs-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sorted = runs.filter(Boolean).toSorted((a, b) => b.run_number - a.run_number).map(({ jobs: list = [], ...x }) => {
+    writeFileSync(path.join(dir, `${x.run_number}.json`), JSON.stringify({ jobs: list }));
+    return { ...x, id: x.run_number };
+  });
+  writeFileSync(path.join(dir, 'runs.json'), JSON.stringify({ workflow_runs: sorted }));
+  const r = runScript(t, 'scripts/deliver-current.sh', {
+    gh: `url=; for x; do case "$x" in repos/*) url=$x;; esac; done\nwhile [ "$1" != --jq ]; do shift; done\ncase "$url" in\n*/jobs*) F=\${url##*/runs/}; F="${dir}/\${F%%/*}.json"; latest='.'; case "$url" in *filter=all*) ;; *) latest='(.jobs | map(.run_attempt // 1) | max) as $n | .jobs |= map(select((.run_attempt // 1) == $n))';; esac; ${jobs} | jq "$latest" | jq -r "$2";;\n*status=success*) jq '.workflow_runs |= map(select(.conclusion == "success"))' "${dir}/runs.json" | jq -r "$2";;\n*) n=\${url##*per_page=}; jq ".workflow_runs |= .[:\${n%%&*}]" "${dir}/runs.json" | jq -r "$2";;\nesac`,
+    env: { GITHUB_REF: ref, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: String(number), GITHUB_EVENT_NAME: event, AUTO_DELIVER, ...(ONLY_SUCCEEDED && { ONLY_SUCCEEDED }) },
+  });
+  return [r.status, r.output];
+}
+const jobOf = (name, conclusion, mark) => ({ name, conclusion, steps: conclusion === 'skipped' ? [] : [{ name: 'Mark the FAD delivery as done', conclusion: mark ? 'success' : 'skipped' }] });
+const androidDone = [jobOf('iOS を作って配る', 'success', true), jobOf('Android を配る', 'success', true)];
+const runItem = (run_number, status = 'in_progress', conclusion = null, jobs = conclusion === 'success' ? androidDone : []) => ({ run_number, status, conclusion, jobs });
+const go = [0, 'current=true\n'], stop = [0, 'current=false\n'], red = [1, ''];
+
 test('a delivery stops when a newer push run exists, also on a rerun', t => {
-  // newest は一覧の先頭の実行。--jq の絞り込みも本物の jq で動かす
-  const run = (newest, { event = 'push', ref = 'refs/heads/main', ONLY_SUCCEEDED, succeeded = newest, AUTO_DELIVER = 'true' } = {}) => {
-    const list = x => `'${JSON.stringify({ workflow_runs: x ? [x] : [] })}'`;
-    const r = runScript(t, 'scripts/deliver-current.sh', {
-      gh: `list=${list(newest)}\ncase "$*" in *status=success*) list=${list(succeeded)};; esac\nwhile [ "$1" != --jq ]; do shift; done\nprintf '%s' "$list" | jq -r "$2"`,
-      env: { GITHUB_REF: ref, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: '12', GITHUB_EVENT_NAME: event, AUTO_DELIVER, ...(ONLY_SUCCEEDED && { ONLY_SUCCEEDED }) },
-    });
-    return [r.status, r.output];
-  };
-  const item = (run_number, status = 'in_progress', conclusion = null) => ({ run_number, status, conclusion });
-  const go = [0, 'current=true\n'], stop = [0, 'current=false\n'], red = [1, ''];
+  const run = (newest, options) => currentOf(t, [newest], options), item = runItem;
   assert.deepEqual(run(item(12)), go);
   for (const status of ['queued', 'pending', 'in_progress']) assert.deepEqual(run(item(13, status)), stop);
   assert.deepEqual(run(item(13, 'completed', 'success')), stop);
@@ -645,11 +655,10 @@ test('a delivery stops when a newer push run exists, also on a rerun', t => {
     assert.deepEqual(run(newest, { event: 'workflow_dispatch' }), go);
   }
   assert.deepEqual(run(item(13), { ref: 'refs/pull/1/merge', event: 'pull_request' }), go);
-  // iOS に続けて配る Android は、成功で終わった新しい配布がある時だけ止める
-  for (const newest of [item(13), item(13, 'completed', 'cancelled')]) {
-    assert.deepEqual(run(newest, { ONLY_SUCCEEDED: 'true', succeeded: item(11, 'completed', 'success') }), go);
+  // iOS に続けて配る Android は、Android まで届けた新しい配布がある時だけ止める
+  for (const newest of [item(13), item(13, 'completed', 'cancelled'), undefined]) {
+    assert.deepEqual(currentOf(t, [newest, item(11, 'completed', 'success')], { ONLY_SUCCEEDED: 'true' }), go);
   }
-  assert.deepEqual(run(undefined, { ONLY_SUCCEEDED: 'true' }), go);
   assert.deepEqual(run(item(13, 'completed', 'success'), { ONLY_SUCCEEDED: 'true' }), stop);
   assert.deepEqual(run(item(13), { ONLY_SUCCEEDED: 'false' }), stop);
   const send = jobsOf(withoutComments(readWorkflow('deliver.yml'))).find(x => x.name === 'android-deliver').text;
@@ -658,6 +667,46 @@ test('a delivery stops when a newer push run exists, also on a rerun', t => {
   const broken = runScript(t, 'scripts/deliver-current.sh', { env: { GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: '12', GITHUB_EVENT_NAME: 'workflow_dispatch', AUTO_DELIVER: 'true' } });
   assert.notEqual(broken.status, 0);
   assert.equal(broken.output, '');
+});
+
+// 配らずに成功で終わる実行の形。どれも、新しい配布と数えると前の実行の Android が届かない
+for (const [name, jobs] of Object.entries({
+  'stopped in preflight by a newer push, or ran while AUTO_DELIVER was off': ['Android を作る', 'iOS を作って配る', 'Android を配る'].map(x => jobOf(x, 'skipped')),
+  'overtaken while building, before iOS was sent': [jobOf('Android を作る', 'success'), jobOf('iOS を作って配る', 'success', false), jobOf('Android を配る', 'skipped')],
+  'sent iOS, but stopped before Android': [jobOf('iOS を作って配る', 'success', true), jobOf('Android を配る', 'success', false)],
+})) test(`a run that succeeded without delivering does not stop the Android of an earlier run: ${name}`, t => {
+  const empty = runItem(14, 'completed', 'success', jobs), android = { event: 'workflow_dispatch', ONLY_SUCCEEDED: 'true' };
+  for (const newer of [[], [runItem(15)], [runItem(15, 'completed', 'failure')]]) assert.deepEqual(currentOf(t, [...newer, empty], android), go);
+  // 間に本当に届けた実行があれば、どちらが新しくても止める
+  for (const done of [13, 15]) assert.deepEqual(currentOf(t, [runItem(done, 'completed', 'success'), empty], android), stop);
+  // 配る前の確かめでも数えない。その手前に動いている物や落ちた物があれば、そちらで決める
+  const manual = { event: 'workflow_dispatch' };
+  assert.deepEqual(currentOf(t, [empty], manual), go);
+  assert.deepEqual(currentOf(t, [runItem(15), empty], manual), stop);
+  assert.deepEqual(currentOf(t, [empty, runItem(13, 'completed', 'failure')], manual), red);
+});
+
+test('a newer run counts as delivered by its Android step, not by how the run ended', t => {
+  const android = { event: 'workflow_dispatch', ONLY_SUCCEEDED: 'true' };
+  // Android が届いた後に、ほかの job が動いているか落ちた
+  for (const [status, conclusion] of [['in_progress', null], ['completed', 'failure']]) assert.deepEqual(currentOf(t, [runItem(13, status, conclusion, androidDone)], android), stop);
+  // 届けた後に再実行されて、最新の回は配らずに終わった
+  const rerun = ['iOS を作って配る', 'Android を配る'].map(x => ({ ...jobOf(x, 'skipped'), run_attempt: 2 }));
+  assert.deepEqual(currentOf(t, [runItem(13, 'completed', 'success', [...rerun, ...androidDone])], android), stop);
+  // 届いたかを読めない時は、古い版で上書きしないように配らず、赤で知らせる
+  for (const options of [android, { event: 'workflow_dispatch' }]) for (const jobs of ['exit 1; :', ':']) {
+    const [status, output] = currentOf(t, [runItem(13, 'completed', 'success')], { ...options, jobs });
+    assert.notEqual(status, 0);
+    assert.equal(output, '');
+  }
+  // 印の名前と条件が、台本の探す物と揃っている
+  const script = readFileSync(path.join(source, 'scripts/deliver-current.sh'), 'utf8');
+  const { text } = jobsOf(withoutComments(readWorkflow('deliver.yml'))).find(x => x.name === 'android-deliver');
+  const steps = text.split(/^ {6}- /m), mark = steps.findIndex(x => x.startsWith('name: Mark the FAD delivery as done\n'));
+  assert.match(text, /^ {4}name: Android を配る$/m);
+  for (const name of ['Android を配る', 'Mark the FAD delivery as done']) assert.ok(script.includes(`"${name}"`), name);
+  assert.match(steps[mark], /if: env\.DRY_RUN != 'true' && steps\.current\.outputs\.current == 'true'\n/);
+  assert.match(steps[mark - 1], /^name: Distribute to Firebase App Distribution\n/);
 });
 
 test('the signing check names everything missing on both platforms', t => {

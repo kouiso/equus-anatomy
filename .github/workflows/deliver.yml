@@ -600,7 +600,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      # iOS を配った直後に新しいマージが来ても、片方だけで終えない。続けて配る時は、新しい配布が最後まで成功した時だけ止める。
+      # iOS を配った直後に新しいマージが来ても、片方だけで終えない。続けて配る時は、新しい配布が Android まで届いた時だけ止める。
       # 間が空く再実行と Android だけの時は、動いている途中の物があっても止める
       - name: Stop if a newer delivery exists
         id: current
@@ -645,6 +645,11 @@ jobs:
             --groups "$FAD_GROUP" \
             --release-notes "$(printf '%s\n\ncommit: %s' "$RELEASE_NOTES" "$DELIVERY_KEY")" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
           echo "- Firebase App Distribution: 配布した（\`$EXPECTED_ID\` → \`$FAD_GROUP\`）" >> "$GITHUB_STEP_SUMMARY"
+
+      # 前の実行の Android を止めてよいかを、この step が成功したかで見る（scripts/deliver-current.sh）。名前を変える時は両方を変える
+      - name: Mark the FAD delivery as done
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
+        run: echo '- Android は FAD に届いている' >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && env.TO_STORES == 'true'
