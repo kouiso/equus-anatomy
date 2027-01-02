@@ -331,23 +331,6 @@
       "rules": {
         "typescript/no-require-imports": "off"
       }
-    },
-    {
-      "files": [
-        ".maestro/**/*.js"
-      ],
-      "globals": {
-        "console": "readonly",
-        "http": "readonly",
-        "json": "readonly",
-        "output": "writable",
-        "WORKER": "readonly",
-        "TOKEN": "readonly",
-        "CHECK": "readonly"
-      },
-      "rules": {
-        "no-console": "off"
-      }
     }
   ]
 }
