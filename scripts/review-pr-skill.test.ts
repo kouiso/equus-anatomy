@@ -492,6 +492,15 @@ else if (a[0] === 'issue') {
     expect(result.stdout).not.toContain('とxyz/def#2 ')
   })
 
+  it('出力先に残った前の回のファイルの URL は、未取得に数えない', () => {
+    // main の版が書いた issue-5.json はファイル名が変わって上書きされないので、読むと消した URL が残る
+    const old = '{"number":5,"title":"t","body":"https://example.com/removed-spec","state":"OPEN"}'
+    const result = run('spec-fetch-coverage.sh', ['o/r', '1'], '', false, {}, [], {}, { 'issue-5.json': old, 'notes.json': old }, {}, {}, ['o/r#5'])
+    expect(result.stdout).toContain('o/r#5 — title of o/r')
+    expect(result.stdout).not.toContain('https://example.com/removed-spec')
+    expect(result.status).toBe(0)
+  })
+
   it('Issue の本文の 親 PBI: #N を linked issue に数える', () => {
     const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs #5', false, { '5': '親 PBI: #185' })
     expect(result.stdout).toContain('o/r#185 — title of o/r')

@@ -29,6 +29,8 @@ complete_json() { jq -se 'length > 0' "$1" >/dev/null 2>&1; }
 bodies() { jq -rn --stream 'inputs | select(length == 2 and (.[0] | length) == 2 and .[0][1] == "body") | .[1] // empty' "$1" 2>/dev/null; }
 
 pr_json="$OUT/pr.json"
+# 出力先には前の回や別の人のファイルが残るので、URL はこの回に書いた物だけから拾う（フォルダは消さない）
+WRITTEN=("$pr_json")
 gh pr view "$PR" --repo "$REPO" \
   --json title,body,headRefOid,headRefName,baseRefName,changedFiles,additions,deletions,isDraft,reviewDecision,closingIssuesReferences \
   > "$pr_json" 2>/dev/null && complete_json "$pr_json" || { echo "ERROR: cannot read $REPO#$PR" >&2; exit 1; }
@@ -49,6 +51,7 @@ else
 fi
 for f in issues/$PR/comments:pr-conversation:会話コメント pulls/$PR/comments:pr-inline:インラインコメント pulls/$PR/reviews:pr-reviews:レビュー; do
   IFS=: read -r path k label <<<"$f"
+  WRITTEN+=("$OUT/$k.json")
   if gh api "repos/$REPO/$path" --paginate > "$OUT/$k.json" 2>/dev/null && complete_json "$OUT/$k.json"; then
     n=$(jq -s 'map(length) | add // 0' "$OUT/$k.json")
     add_row "PR $label" "read $n/$n" "✅ fetched"
@@ -122,9 +125,11 @@ for depth in 1 2; do
   for ref in "${frontier[@]}"; do
     irepo="${ref%%\#*}"; inum="${ref##*\#}"
     f=$(issue_file "$ref")
+    WRITTEN+=("$f.json")
     gh issue view "$inum" --repo "$irepo" --json number,title,body,state \
       > "$f.json" 2>/dev/null && complete_json "$f.json" || { FAILED[$ref]=1; continue; }  # 途中までの応答は残して、中の URL を表に出す
     FETCHED[$ref]=1   # 出力先には前の回のファイルが残るので、取ったかはファイルの有無で見ない
+    WRITTEN+=("$f-comments.json")
     gh api "repos/$irepo/issues/$inum/comments" --paginate \
       > "$f-comments.json" 2>/dev/null && complete_json "$f-comments.json" || COMMENT_FAILED[$ref]=1  # 本文と取れた分は残して参照と URL を拾う
     parent=$(parent_of "$ref") || PARENT_FAILED[$ref]=1
@@ -168,7 +173,7 @@ done
 # The model must close each of these in Phase 1.5 before Phase 2.
 # bot の App の紹介 URL と設定画面は仕様ではないので外す
 # ファイルごとに読む。途中で切れた JSON は生の文字のまま拾い、後ろのファイルを落とさない
-EXT=$(for j in "$OUT"/*.json; do jq -c 'del(.. | objects | .performed_via_github_app)' "$j" 2>/dev/null || { cat "$j"; echo; }; done \
+EXT=$(for j in "${WRITTEN[@]}"; do jq -c 'del(.. | objects | .performed_via_github_app)' "$j" 2>/dev/null || { cat "$j"; echo; }; done \
   | grep -oE 'https?://[^"[:space:]\\)]+' \
   | grep -viE 'github\.com|githubusercontent|api\.github|vercel\.(com|sh)|vercel\.link|coderabbit|lgtmeow|storage\.googleapis|schema\.org|w3\.org|chatgpt\.com/(codex/cloud/)?settings' \
   | sed 's/[.,)]*$//' | sort -u)
