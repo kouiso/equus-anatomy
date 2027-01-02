@@ -15,7 +15,8 @@ run-name: ${{ inputs.device_digest && format('Deliver (device sync {0})', inputs
 #
 # 古い版が最後に残らないための決まり:
 # - push の実行は1列に並び、待ち行列に残るのは最新だけ。配っている途中の物は止めない
-# - 配る直前に、main の新しい配布が無いかを見る。あれば配らずに正常に終わる（scripts/deliver-current.sh）
+# - 配る直前に、main の新しい配布が無いかを見る。あれば配らずに正常に終わる（scripts/deliver-current.sh）。
+#   その新しい配布が失敗か取り消しで終わっていれば、どちらも届かないので赤で終わって知らせる
 # - 頼んで流した実行と再実行は push と別の列なので、待っている push を置き換えない
 #
 # 無駄に回さないための決まり:
@@ -83,6 +84,11 @@ on:
         type: boolean
       provision_ios:
         description: iOS の App ID と profile を作る/更新する（新しい ID の初回・端末追加時）
+        required: false
+        default: false
+        type: boolean
+      profile_only:
+        description: iOS の App ID と profile だけを作って止まる（ビルドも配布もしない。platform と stores は見ない）
         required: false
         default: false
         type: boolean
@@ -154,7 +160,7 @@ jobs:
       ios_app: ${{ steps.target.outputs.ios_app }}
       ios_group: ${{ steps.target.outputs.ios_group }}
     env:
-      FAD_PLATFORM: ${{ inputs.platform || 'both' }}
+      FAD_PLATFORM: ${{ inputs.profile_only && 'ios' || inputs.platform || 'both' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -185,7 +191,7 @@ jobs:
         env:
           MATCH_GIT_URL: git@github.com:ritmo-inc/apple-certificate.git
           # 新しい ID の最初の profile は人が流した時だけ作る。端末の確認の定期実行には作らせない
-          ALLOW_NEW_PROFILE: ${{ inputs.provision_ios == true && inputs.dry_run != true && github.actor != 'github-actions[bot]' }}
+          ALLOW_NEW_PROFILE: ${{ (inputs.provision_ios == true || inputs.profile_only == true) && inputs.dry_run != true && github.actor != 'github-actions[bot]' }}
           HAS_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
           HAS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
           HAS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
@@ -248,12 +254,53 @@ jobs:
           # 確かめられる OS が1つも無い時（Google の認証が落ちた時も）は、緑にすると確かめたように見えるので赤で終わる
           [ "$DRY_RUN" = true ] && [ "$checkable" = true ]
 
+  # 最初の profile を、ビルドも配布もせずに作る。この後に dry_run で流せば、配る前に iOS のビルドと署名を確かめられる
+  ios-profile:
+    name: iOS の profile だけを作る
+    needs: preflight
+    if: >-
+      inputs.profile_only == true && needs.preflight.outputs.dry_run != 'true' &&
+      needs.preflight.outputs.current == 'true' && needs.preflight.outputs.ios_ready == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@e81a8fa391b11a595c1b7ed84177cc0fe02faf83 # v1.328.0
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
+      - name: Setup match deploy key
+        env:
+          MATCH_SSH_KEY: ${{ secrets.MATCH_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "$MATCH_SSH_KEY" > ~/.ssh/equus_match_key
+          chmod 600 ~/.ssh/equus_match_key
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          echo 'GIT_SSH_COMMAND=ssh -i ~/.ssh/equus_match_key -o IdentitiesOnly=yes' >> "$GITHUB_ENV"
+
+      - name: Create the AdHoc profile only
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+        run: |
+          bundle exec fastlane ios match_adhoc "stg:$([ "$TARGET" = stg ] && echo true || echo false)"
+          echo "- iOS: profile だけを作った。ビルドも配布もしていない" >> "$GITHUB_STEP_SUMMARY"
+
   android:
     name: Android を作る
     needs: preflight
-    if: inputs.platform != 'ios' && needs.preflight.outputs.current == 'true' && needs.preflight.outputs.android_ready == 'true'
+    if: inputs.profile_only != true && inputs.platform != 'ios' && needs.preflight.outputs.current == 'true' && needs.preflight.outputs.android_ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      version_code: ${{ steps.version.outputs.version_code }}
     env:
       EXPECTED_ID: ${{ needs.preflight.outputs.android_id }}
       APK: android/app/build/outputs/apk/release/app-release.apk
@@ -300,9 +347,11 @@ jobs:
           [ "$ACTUAL" = "$EXPECTED_ID" ] || { echo "applicationId=$ACTUAL ($FILE) が target $TARGET の期待値 $EXPECTED_ID と不一致"; exit 1; }
 
       - name: Patch release signing + versionCode
+        id: version
         run: |
           ANDROID_VERSION_CODE=$(bash scripts/build-number.sh)
           export ANDROID_VERSION_CODE
+          echo "version_code=$ANDROID_VERSION_CODE" >> "$GITHUB_OUTPUT"
           node .github/ci/run.mjs android-patch-signing
 
       - name: Build release APK (arm64 only)
@@ -352,7 +401,7 @@ jobs:
     needs: [preflight, android]
     # Android のビルドが落ちた時は、iOS も配らない。配らない実行で Android の前提が欠けて飛んだ時は、iOS だけでも確かめる
     if: >-
-      !cancelled() && inputs.platform != 'android' && needs.preflight.result == 'success' &&
+      !cancelled() && inputs.profile_only != true && inputs.platform != 'android' && needs.preflight.result == 'success' &&
       needs.preflight.outputs.current == 'true' && needs.preflight.outputs.ios_ready == 'true' &&
       (needs.android.result == 'success' || inputs.platform == 'ios' ||
       (needs.preflight.outputs.dry_run == 'true' && needs.android.result == 'skipped'))
@@ -596,14 +645,15 @@ jobs:
           # Play Console にアプリができるまでは空。draft にすると下書きで送り、
           # Play の初期設定が終わったら completed にすると内部テスターへそのまま届く
           PLAY_RELEASE_STATUS: ${{ vars.PLAY_RELEASE_STATUS }}
+          # iOS の TestFlight だけが落ちて再実行した時、この job ももう一度動く。同じ番号は Play が受け取らないので、lane が飛ばす
+          VERSION_CODE: ${{ needs.android.outputs.version_code }}
         run: |
           if [ -z "$PLAY_RELEASE_STATUS" ]; then
             echo "::warning::変数 PLAY_RELEASE_STATUS が空なので Google Play へは送っていない（用意の仕方は doc/store/README.md）"
             echo "- Google Play: 送っていない（Play Console の用意がまだ）" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          bundle exec fastlane android play_internal "status:$PLAY_RELEASE_STATUS" "aab:$PWD/dist/app-release.aab"
-          echo "- Google Play: 内部テストへ送った（\`$PLAY_RELEASE_STATUS\`）" >> "$GITHUB_STEP_SUMMARY"
+          bundle exec fastlane android play_internal "status:$PLAY_RELEASE_STATUS" "aab:$PWD/dist/app-release.aab" "version_code:$VERSION_CODE"
 
   # 端末の一覧は、その端末を入れた iOS が届いた後にだけ覚える。追い越されたり落ちたりした時は覚えないので、
   # 次の端末の確認（ios-device-sync.yml）がもう一度この配布を起動する
@@ -631,7 +681,7 @@ jobs:
 
   notify:
     name: 失敗を知らせる
-    needs: [preflight, android, ios, android-deliver, record-devices]
+    needs: [preflight, ios-profile, android, ios, android-deliver, record-devices]
     # PR の dry run は、PR の画面で分かるので知らせない。
     # 時間切れの job は failure ではなく cancelled になるので、それも拾う（人が止めた時も届く）
     if: always() && github.event_name != 'pull_request' && (failure() || contains(needs.*.result, 'cancelled'))

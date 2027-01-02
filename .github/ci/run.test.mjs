@@ -187,6 +187,8 @@ const mayMakeIpa = job => makesIpa(job) || !/^ {4}runs-on: ubuntu-latest$/m.test
 const simulatorJobs = ['maestro-smoke.yml:ios-simulator'];
 // IPA を作る job に置いてよい action。ファイルを外へ出せる物は入れない
 const ipaJobActions = ['actions/checkout', 'pnpm/action-setup', 'actions/setup-node', 'ruby/setup-ruby', 'google-github-actions/auth'];
+// IPA は作らないが、本番のテスターへ送るので、一字でも変わったら止める job
+const pinnedJobs = ['deliver.yml:android-deliver'];
 // 先頭は steps より前（runs-on や env）、その後は step を1つずつ。コメントも空行もそのまま見る
 const piecesOf = job => job.trimEnd().split(/\n(?= {6}- )/);
 const digestOf = piece => createHash('sha256').update(piece.trimEnd()).digest('hex').slice(0, 16);
@@ -212,13 +214,13 @@ const masked = /^(?:(?!\s#).)*2>&1 \| sed -E 's#https\?:\/\/\[\^\[:space:\]\]\+#
 function deliveryProblems(file, raw) {
   const text = withoutComments(raw), problems = [];
   for (const { name, text: job } of jobsOf(raw)) {
-    const id = `${file}:${name}`;
-    if (!mayMakeIpa(job) || (simulatorJobs.includes(id) && !makesIpa(job))) continue;
+    const id = `${file}:${name}`, pinned = pinnedJobs.includes(id);
+    if (!pinned && !mayMakeIpa(job) || (simulatorJobs.includes(id) && !makesIpa(job))) continue;
     if (/^defaults:|BASH_ENV/m.test(raw)) problems.push(`${id}: step の動き方を外から変えている`);
     for (const piece of piecesOf(job)) {
       const digest = digestOf(piece);
       if (!Object.hasOwn(allowedPieces[id] ?? {}, digest)) problems.push(`${id}: 許していない step: ${digest}\n${piece}`);
-      for (const line of piece.split('\n').filter(x => /\buses\b["']?\s*:/.test(x))) {
+      if (!pinned) for (const line of piece.split('\n').filter(x => /\buses\b["']?\s*:/.test(x))) {
         const action = line.trim().match(/^(?:- )?uses: ([\w.-]+\/[\w./-]+)@[\w.]+(?: #.*)?$/)?.[1];
         if (!ipaJobActions.includes(action)) problems.push(`${id}: 許していない action: ${line.trim()}`);
       }
@@ -246,17 +248,18 @@ test('IPA stays in its job and distribution logs are masked in every workflow', 
   for (const file of files) assert.deepEqual(deliveryProblems(file, readWorkflow(file)), [], file);
   // 見分けが外れて、何も見ずに通るのを防ぐ
   const jobs = files.flatMap(file => jobsOf(readWorkflow(file)).filter(x => makesIpa(withoutComments(x.text))).map(x => `${file}:${x.name}`)).sort();
-  assert.deepEqual(jobs, ['deliver.yml:ios', 'ios-testflight.yml:ios', 'store-build.yml:ios']);
+  assert.deepEqual(jobs, ['deliver.yml:ios', 'deliver.yml:ios-profile', 'ios-testflight.yml:ios', 'store-build.yml:ios']);
   assert.deepEqual(Object.fromEntries(ipaFiles.map(file => [file, digestOf(readFileSync(path.join(source, file), 'utf8'))])), allowedFiles);
   // ここに無いファイルを、IPA を作る job から動かさない
   const beforeIpa = ['scripts/build-number.sh', '.github/ci/run.mjs'];
+  const textOf = id => jobsOf(readWorkflow(id.split(':')[0])).find(x => x.name === id.split(':')[1]).text;
   for (const id of jobs) {
-    const job = withoutComments(jobsOf(readWorkflow(id.split(':')[0])).find(x => x.name === 'ios').text);
-    for (const file of job.match(/(?:scripts|\.github\/ci)\/[\w-]+\.\w+/g)) assert.ok([...ipaFiles, ...beforeIpa].includes(file), `${id}: ${file}`);
+    const job = withoutComments(textOf(id));
+    for (const file of job.match(/(?:scripts|\.github\/ci)\/[\w-]+\.\w+/g) ?? []) assert.ok([...ipaFiles, ...beforeIpa].includes(file), `${id}: ${file}`);
   }
   // 使わなくなった指紋を残さない
-  const used = jobs.map(id => [id, piecesOf(jobsOf(readWorkflow(id.split(':')[0])).find(x => x.name === 'ios').text).map(digestOf).sort()]);
-  assert.deepEqual(Object.entries(allowedPieces).map(([id, list]) => [id, Object.keys(list).sort()]), used);
+  const used = [...jobs, ...pinnedJobs].sort().map(id => [id, piecesOf(textOf(id)).map(digestOf).sort()]);
+  assert.deepEqual(Object.entries(allowedPieces).sort().map(([id, list]) => [id, Object.keys(list).sort()]), used);
 });
 
 test('every known way to take the IPA out of its job is rejected', () => {
@@ -329,7 +332,8 @@ test('deliver sends nothing on a dry run or when a newer delivery exists', () =>
   const sends = text.slice(text.search(/^jobs:/m)).split(/^ {6}- /m).filter(x => /appdistribution:distribute|fad-release\.mjs|testflight_internal|play_internal/.test(x));
   assert.equal(sends.length, 6);
   // 確かめるだけの実行では、Apple 側に何も作らない
-  for (const name of ['PROVISION', 'ALLOW_NEW_PROFILE']) assert.match(text, new RegExp(`^ +${name}: \\$\\{\\{ inputs\\.provision_ios == true && inputs\\.dry_run != true`, 'm'));
+  assert.match(text, /^ +PROVISION: \$\{\{ inputs\.provision_ios == true && inputs\.dry_run != true \}\}$/m);
+  assert.match(text, /^ +ALLOW_NEW_PROFILE: \$\{\{ \(inputs\.provision_ios == true \|\| inputs\.profile_only == true\) && inputs\.dry_run != true && github\.actor != 'github-actions\[bot\]' \}\}$/m);
   for (const step of sends) {
     const condition = step.match(/^ {8}if: (.*)$/m)?.[1] ?? '';
     assert.ok(condition.startsWith("env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'"), step);
@@ -340,6 +344,40 @@ test('deliver sends nothing on a dry run or when a newer delivery exists', () =>
   assert.match(text, /^ {2}DRY_RUN: \$\{\{ github\.event_name == 'pull_request' \|\| inputs\.dry_run == true \}\}$/m);
   assert.match(text, /^ {2}TO_STORES: \$\{\{ inputs\.target == 'prod' && inputs\.stores == true \}\}$/m);
   assert.match(text, /^ {2}TARGET: \$\{\{ inputs\.target \|\| 'prod' \}\}$/m);
+});
+
+test('the values that decide when and what to deliver are fixed', () => {
+  const text = withoutComments(readWorkflow('deliver.yml'));
+  const has = block => assert.ok(text.includes(block), block);
+  has(`on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - '!src/**/*.test.ts'
+      - '!src/**/*.web.*'
+      - assets/**
+      - patches/**
+      - app.json
+      - app.config.ts
+      - package.json
+      - pnpm-lock.yaml
+      - fastlane/Fastfile
+      - scripts/patch-android-signing.ts
+      - .github/workflows/deliver.yml
+  pull_request:
+`);
+  has(`concurrency:
+  group: deliver-\${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'push' && github.run_attempt == 1 && 'push' || github.run_id) }}
+  cancel-in-progress: \${{ github.event_name == 'pull_request' }}
+`);
+  has("\n  DELIVERY_KEY: ${{ inputs.provision_ios && format('{0}/{1}', github.sha, github.run_id) || github.sha }}\n");
+  // 知らせる job は、ほかの全部の job の結果を見る
+  const jobs = jobsOf(text), others = jobs.map(x => x.name).filter(x => x !== 'notify');
+  const needs = jobs.find(x => x.name === 'notify').text.match(/^ {4}needs: \[(.*)\]$/m)[1].split(', ');
+  assert.deepEqual(needs.sort(), others.sort());
+  // 前提の確認は、Google に入れなければ何も確かめられない
+  assert.match(jobs.find(x => x.name === 'preflight').text, /^ {4}permissions:\n {6}contents: read\n {6}actions: read\n {6}id-token: write\n {4}\w/m);
 });
 
 test('a PR that changes a delivery script runs the dry run', () => {
@@ -395,6 +433,56 @@ test('iOS is still checked when Android was skipped, but only on a dry run', () 
   assert.equal(run('skipped', 'false'), false);
   assert.equal(run('skipped', 'false', 'ios'), true);
   for (const dry of ['true', 'false']) assert.equal(run('failure', dry), false);
+});
+
+test('profile_only makes the profile and nothing else', () => {
+  const preflight = { result: 'success', outputs: { current: 'true', ios_ready: 'true', android_ready: 'true', dry_run: 'false' } };
+  const run = (name, inputs, outputs = {}) => jobRuns(name, { inputs: { platform: 'ios', ...inputs }, needs: { preflight: { ...preflight, outputs: { ...preflight.outputs, ...outputs } }, android: { result: 'skipped' } } });
+  assert.equal(run('ios-profile', { profile_only: true }), true);
+  assert.equal(run('ios', { profile_only: true }), false);
+  assert.equal(run('android', { profile_only: true, platform: 'both' }), false);
+  assert.equal(run('ios-profile', { profile_only: true }, { dry_run: 'true' }), false);
+  assert.equal(run('ios-profile', { profile_only: true }, { ios_ready: 'false' }), false);
+  // 選ばない時は、今までどおり配る
+  assert.equal(run('ios-profile', {}), false);
+  assert.equal(run('ios', {}), true);
+  assert.equal(run('android', { platform: 'both' }), true);
+  const text = jobsOf(withoutComments(readWorkflow('deliver.yml'))).find(x => x.name === 'ios-profile').text;
+  assert.deepEqual(text.match(/fastlane .*$/gm), ['fastlane ios match_adhoc "stg:$([ "$TARGET" = stg ] && echo true || echo false)"']);
+  assert.match(readWorkflow('deliver.yml'), /FAD_PLATFORM: \$\{\{ inputs\.profile_only && 'ios' \|\| inputs\.platform \|\| 'both' \}\}/);
+});
+
+// Fastfile の lane を、送る action だけ偽物に替えて動かす
+test('an AAB that is already on Google Play is not sent again', t => {
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'equus-play-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'app.aab'), '');
+  const script = `
+module UI; def self.user_error!(m); raise m; end; def self.important(m); end; end
+$lanes = {}
+def default_platform(x); end
+def platform(name); yield; end
+def desc(x); end
+def lane(name, &block); $lanes[name] = block; end
+def google_play_track_version_codes(**o); raise "track" unless o[:track] == "internal"; [100]; end
+def upload_to_play_store(**o); puts "sent"; end
+load ARGV[0]
+$lanes[:play_internal].call({ aab: ARGV[1], status: "draft", version_code: ARGV[2] })
+`;
+  writeFileSync(path.join(dir, 'lane.rb'), script);
+  const send = code => {
+    writeFileSync(path.join(dir, 'summary'), '');
+    const r = spawnSync('ruby', ['lane.rb', path.join(source, 'fastlane/Fastfile'), path.join(dir, 'app.aab'), code], { cwd: dir, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C.UTF-8', GOOGLE_APPLICATION_CREDENTIALS: 'x', GITHUB_STEP_SUMMARY: path.join(dir, 'summary') } });
+    assert.equal(r.status, 0, r.stderr);
+    return [r.stdout.trim(), readFileSync(path.join(dir, 'summary'), 'utf8').includes('送っていない')];
+  };
+  assert.deepEqual(send('100'), ['', true]);
+  assert.deepEqual(send('101'), ['sent', false]);
+  // 番号を渡さない store-build.yml は、今までどおり送る
+  assert.deepEqual(send(''), ['sent', false]);
+  const deliver = withoutComments(readWorkflow('deliver.yml'));
+  assert.match(deliver, /version_code: \$\{\{ steps\.version\.outputs\.version_code \}\}/);
+  assert.match(deliver, /id: version\n {8}run: \|\n.*build-number\.sh\)\n.*\n {10}echo "version_code=\$ANDROID_VERSION_CODE" >> "\$GITHUB_OUTPUT"/);
 });
 
 test('Android follows only a delivered iOS, and a PR must be from the owner', () => {
@@ -454,25 +542,42 @@ function runScript(t, script, { env = {}, gh = 'exit 1', git = 'exit 1' }) {
 }
 
 test('a delivery stops when a newer push run exists, also on a rerun', t => {
-  const run = (newest, number, ref = 'refs/heads/main') => runScript(t, 'scripts/deliver-current.sh', {
-    gh: `echo '${newest}'`, env: { GITHUB_REF: ref, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: String(number) },
-  });
-  assert.equal(run(12, 12).output, 'current=true\n');
-  assert.equal(run(11, 12).output, 'current=true\n');
-  assert.equal(run(13, 12).output, 'current=false\n');
-  assert.equal(run(13, 12, 'refs/pull/1/merge').output, 'current=true\n');
+  // newest は一覧の先頭の実行。--jq の絞り込みも本物の jq で動かす
+  const run = (newest, { event = 'push', ref = 'refs/heads/main', ONLY_SUCCEEDED, succeeded = newest } = {}) => {
+    const list = x => `'${JSON.stringify({ workflow_runs: x ? [x] : [] })}'`;
+    const r = runScript(t, 'scripts/deliver-current.sh', {
+      gh: `list=${list(newest)}\ncase "$*" in *status=success*) list=${list(succeeded)};; esac\nwhile [ "$1" != --jq ]; do shift; done\nprintf '%s' "$list" | jq -r "$2"`,
+      env: { GITHUB_REF: ref, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: '12', GITHUB_EVENT_NAME: event, ...(ONLY_SUCCEEDED && { ONLY_SUCCEEDED }) },
+    });
+    return [r.status, r.output];
+  };
+  const item = (run_number, status = 'in_progress', conclusion = null) => ({ run_number, status, conclusion });
+  const go = [0, 'current=true\n'], stop = [0, 'current=false\n'], red = [1, ''];
+  assert.deepEqual(run(item(12)), go);
+  for (const status of ['queued', 'pending', 'in_progress']) assert.deepEqual(run(item(13, status)), stop);
+  assert.deepEqual(run(item(13, 'completed', 'success')), stop);
+  // 新しい方が届けずに終わっていれば、緑で終わらせない
+  for (const conclusion of ['cancelled', 'failure', 'timed_out']) {
+    assert.deepEqual(run(item(13, 'completed', conclusion)), red);
+    assert.deepEqual(run(item(13, 'completed', conclusion), { event: 'workflow_dispatch' }), red);
+  }
+  // push の実行が一覧に無ければ、一覧が古い。手で流した実行は、push の一覧に無くて当たり前
+  for (const newest of [item(11), undefined]) {
+    assert.deepEqual(run(newest), red);
+    assert.deepEqual(run(newest, { event: 'workflow_dispatch' }), go);
+  }
+  assert.deepEqual(run(item(13), { ref: 'refs/pull/1/merge', event: 'pull_request' }), go);
   // iOS に続けて配る Android は、成功で終わった新しい配布がある時だけ止める
-  const afterIos = (succeeded, ONLY_SUCCEEDED) => runScript(t, 'scripts/deliver-current.sh', {
-    gh: `case "$*" in *status=success*) echo ${succeeded};; *) echo 13;; esac`,
-    env: { GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: '12', ONLY_SUCCEEDED },
-  }).output;
-  assert.equal(afterIos(11, 'true'), 'current=true\n');
-  assert.equal(afterIos(13, 'true'), 'current=false\n');
-  assert.equal(afterIos(11, 'false'), 'current=false\n');
+  for (const newest of [item(13), item(13, 'completed', 'cancelled')]) {
+    assert.deepEqual(run(newest, { ONLY_SUCCEEDED: 'true', succeeded: item(11, 'completed', 'success') }), go);
+  }
+  assert.deepEqual(run(undefined, { ONLY_SUCCEEDED: 'true' }), go);
+  assert.deepEqual(run(item(13, 'completed', 'success'), { ONLY_SUCCEEDED: 'true' }), stop);
+  assert.deepEqual(run(item(13), { ONLY_SUCCEEDED: 'false' }), stop);
   const send = jobsOf(withoutComments(readWorkflow('deliver.yml'))).find(x => x.name === 'android-deliver').text;
   assert.match(send, /id: current\n {8}env:\n.*\n {10}ONLY_SUCCEEDED: \$\{\{ github\.run_attempt == 1 && inputs\.platform != 'android' \}\}\n/);
   // 一覧を読めない時は、配ってよい事にしない
-  const broken = run('', 12);
+  const broken = runScript(t, 'scripts/deliver-current.sh', { env: { GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: '12', GITHUB_EVENT_NAME: 'workflow_dispatch' } });
   assert.notEqual(broken.status, 0);
   assert.equal(broken.output, '');
 });

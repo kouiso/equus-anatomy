@@ -1,6 +1,6 @@
 {
   "deliver.yml:ios": {
-    "7a8eb6a44f162e0a": "steps より前",
+    "17655c9924e11147": "steps より前",
     "64139ab25b100f10": "actions/checkout",
     "47977655a02abc86": "pnpm/action-setup",
     "0c76a626b312cc11": "actions/setup-node",
@@ -17,6 +17,26 @@
     "a7c4ed413b7ec771": "Distribute to Firebase App Distribution",
     "f0bd418acdca0c0d": "Mark the FAD delivery as done",
     "e566321e80c06a4b": "Send to TestFlight (internal testers)"
+  },
+  "deliver.yml:ios-profile": {
+    "3c62358e6ba0e047": "steps より前",
+    "64139ab25b100f10": "actions/checkout",
+    "cf8042fcbecb1a1a": "ruby/setup-ruby",
+    "e292a4cc6f3caf16": "Setup match deploy key",
+    "08404e832492ca0a": "Create the AdHoc profile only"
+  },
+  "deliver.yml:android-deliver": {
+    "64601332600a3ec3": "steps より前",
+    "64139ab25b100f10": "actions/checkout",
+    "f6e7d3a2dc94dc4e": "actions/setup-node",
+    "552be52a3eeaf8a7": "Stop if a newer delivery exists",
+    "5cefdb73c02ad34d": "equus-android${{ env.TARGET == 'stg' && '-stg' || '' }}-release.apk",
+    "83d68305f3baa326": "google-github-actions/auth",
+    "76cfb0a63d609aae": "Reuse the release of the same commit",
+    "b299145252996d38": "Distribute to Firebase App Distribution",
+    "b0ac621c62da2c5e": "equus-android-release.aab",
+    "cf32593b5602e16c": "ruby/setup-ruby",
+    "15cbaf61de8e9be4": "Send AAB to Google Play (internal track)"
   },
   "ios-testflight.yml:ios": {
     "46720381c4d61ed9": "steps より前",
@@ -46,8 +66,8 @@
     "71292056762624e9": "Build appstore IPA (no upload)"
   },
   "files": {
-    "fastlane/Fastfile": "9e4c0fe1efb4c818",
-    "scripts/deliver-current.sh": "4a5b9d704ea87f7f",
+    "fastlane/Fastfile": "81e11421a722ca0d",
+    "scripts/deliver-current.sh": "cee96edd23dca254",
     "scripts/fad-release.mjs": "51750cc2b13f3214"
   }
 }

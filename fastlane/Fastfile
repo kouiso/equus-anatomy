@@ -14,6 +14,13 @@ def delivery_summary(line)
   File.write(path, "- #{line}\n", mode: "a") unless path.to_s.empty?
 end
 
+# 新しい ID の最初の1回だけ要る。ある物は飛ばすので何度流してもよい
+def ensure_app_id(app_id, stg)
+  return unless Spaceship::ConnectAPI::BundleId.find(app_id).nil?
+  Spaceship::ConnectAPI::BundleId.create(name: stg ? "EQUUS STG" : "EQUUS", platform: "IOS", identifier: app_id)
+  UI.success("App ID を登録した: #{app_id}")
+end
+
 platform :ios do
   desc "FAD テスターの UDID を取得して Apple Developer Portal に登録する"
   lane :register_devices_from_firebase do |options|
@@ -78,11 +85,7 @@ platform :ios do
     provision = options[:provision] == true
     app_id = stg ? "#{APP_IDENTIFIER}.stg" : APP_IDENTIFIER
 
-    # 新しい ID の最初の1回だけ要る。ある物は飛ばすので何度流してもよい
-    if provision && Spaceship::ConnectAPI::BundleId.find(app_id).nil?
-      Spaceship::ConnectAPI::BundleId.create(name: stg ? "EQUUS STG" : "EQUUS", platform: "IOS", identifier: app_id)
-      UI.success("App ID を登録した: #{app_id}")
-    end
+    ensure_app_id(app_id, stg) if provision
 
     # stg はストアに出さないので AdHoc だけ
     types = ["adhoc"]
@@ -180,7 +183,7 @@ platform :ios do
     delivery_summary("TestFlight: 内部テストへ送った")
   end
 
-  desc "adhoc profile の作成/更新だけ行う（gym ビルドなし。stg:true で .stg のみ対象）"
+  desc "App ID の登録と adhoc profile の作成/更新だけ行う（gym ビルドなし。stg:true で .stg のみ対象）"
   lane :match_adhoc do |options|
     setup_ci
 
@@ -191,7 +194,9 @@ platform :ios do
       is_key_content_base64: false,
     )
 
-    app_id = options[:stg] == true ? "#{APP_IDENTIFIER}.stg" : APP_IDENTIFIER
+    stg = options[:stg] == true
+    app_id = stg ? "#{APP_IDENTIFIER}.stg" : APP_IDENTIFIER
+    ensure_app_id(app_id, stg)
     match(
       type: "adhoc",
       app_identifier: app_id,
@@ -313,7 +318,7 @@ platform :ios do
 end
 
 platform :android do
-  desc "AAB を Google Play の内部テストトラックへ上げる（status は draft か completed。validate_only:true で検証のみ。一般公開・審査提出はしない）"
+  desc "AAB を Google Play の内部テストトラックへ上げる（status は draft か completed。validate_only:true で検証のみ。version_code を渡すと、もうある番号は送らない。一般公開・審査提出はしない）"
   lane :play_internal do |options|
     # google-github-actions/auth が置く、その job の間だけ使える認証の設定。鍵は入っていない
     credentials = ENV["GOOGLE_APPLICATION_CREDENTIALS"]
@@ -329,6 +334,14 @@ platform :android do
     # Play の初期設定が終わっていないアプリには、API が draft しか受け付けない
     status = (options[:status] || "draft").to_s
     UI.user_error!("status は draft か completed: #{status}") unless %w[draft completed].include?(status)
+
+    # 同じ番号の AAB は Play が受け取らない。再実行で2度目になった時は、届いているので飛ばす
+    version_code = options[:version_code].to_i
+    if version_code.positive? && google_play_track_version_codes(package_name: APP_IDENTIFIER, json_key: credentials, track: "internal").include?(version_code)
+      UI.important("内部テストトラックに #{version_code} がもうあるので送らない")
+      delivery_summary("Google Play: 送っていない（同じ番号 #{version_code} がもう内部テストにある）")
+      next
+    end
 
     # track は引数で変えられんよう internal に固定する。production へ上げる判断は Play Console で人がやる
     upload_to_play_store(
@@ -349,6 +362,7 @@ platform :android do
       UI.important("Play API で検証のみ。edit は commit していない")
     else
       UI.important("内部テストトラックに #{status} で登録した")
+      delivery_summary("Google Play: 内部テストへ送った（#{status}）")
     end
   end
 end

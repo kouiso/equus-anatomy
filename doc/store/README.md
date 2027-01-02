@@ -36,7 +36,15 @@ FAD は Android と iOS の両方がそろった時だけ配る。先に下の�
 初期設定が終わるまで API が `draft`（下書き）しか受け付けないため。`completed` にすると、内部テスターへそのまま届く。
 送り先は内部テストに固定してあり、クローズド・オープン・製品版へは出ない。
 
-iOS の最初の profile は、人が `deliver.yml` を main で `target=prod`・`provision_ios` を付けて1回流して作る。App ID の登録と profile の作成を Apple 側で行い、そのまま両方の OS を FAD へ配る。
+iOS の最初の profile は、人が `deliver.yml` を main で流して作る。配る前に iOS のビルドと署名を確かめる順にする。
+
+1. `target=prod`・`profile_only` で流す。Apple 側に App ID と profile を作って止まる。ビルドも配布もしない
+2. `target=prod`・`dry_run` で流す。両方の OS のビルドと署名を確かめる。配らない
+3. `target=prod` で流す。両方の OS を FAD の本番のテスターへ配る
+
+`deliver.yml` が main に入った瞬間にも push の配布が動く。profile が無い間は、前提の確認が赤で止まり、何も配らない。
+`profile_only` も、前提の確認で Google の認証・Firebase の iOS のアプリとグループ・配布用の証明書がそろっていなければ、作らずに止まる。
+`provision_ios` を選ぶと、profile を作った後にそのまま配る。端末を足す時に使う。
 
 ### いつ何を流すか
 
@@ -48,14 +56,16 @@ iOS の最初の profile は、人が `deliver.yml` を main で `target=prod`�
 | ストアへ出す直前 | `deliver.yml` を main で `target=prod`・`stores` | FAD に加えて、Google Play と TestFlight の内部テストへ送る。審査と公開は人が各コンソールで行う |
 | 配らずに全部確かめたい | `deliver.yml` を main で `dry_run` | Google の認証と Firebase の登録まで見て、ビルドと署名を確かめる。`provision_ios` を一緒に選んでも、Apple 側には何も作らない |
 
-失敗した時と、時間切れや手動で止まった時は、Google Chat の通知スペースに実行の URL が届く（PR の dry run では送らない）。実行結果のページの上に出る「足りない」「配っていない」の行を先に見る。
+失敗した時と、動いている途中で時間切れや手動で止まった時は、Google Chat の通知スペースに実行の URL が届く（PR の dry run では送らない）。順番待ちのまま止めた実行からは届かない。先に動いていた配布が配る前にそれを見つけた時は、そちらが失敗で終わって知らせる。実行結果のページの上に出る「足りない」「配っていない」の行を先に見る。
 
 | 表示 | 直し方 |
 |---|---|
 | 足りない（android / ios） | 名前の出た物を用意して「全部を再実行」。iOS の最初の profile を `provision_ios` の実行で作った時は、その実行が両方の OS を配るので、止まった方の再実行は要らない |
 | 配っていない（main に新しい配布がある） | 直さなくてよい。新しい方が届く。`provision_ios` で流した物なら、今の main で流し直す |
+| 配っていない（main の新しい配布が成功せずに終わっている） | 表示された番号の実行を再実行する。この実行からは配らない |
+| 配布の実行の一覧にこの実行が無い | 少し待って再実行する |
 | 足りない（Google の認証） | `main` の `dry_run` でも赤で終わる。下の「Google の認証」を直して流し直す |
-| `iOS を作って配る`・`Android を配る` の失敗 | 「失敗した job だけ再実行」。同じコミットのリリースが FAD にあれば新しく作らない |
+| `iOS を作って配る`・`Android を配る` の失敗 | 「失敗した job だけ再実行」。同じコミットのリリースが FAD にあれば新しく作らず、同じ番号の AAB が Google Play の内部テストにあれば送らない |
 
 ### Google の認証（鍵なし）
 
@@ -98,11 +108,12 @@ FAD と Google Play へは、GitHub が job ごとに出す短い身分証で入
 | lane | 中身 | 外へ送るか |
 |---|---|---|
 | `ios tester_ipas` | 1回の archive から AdHoc 用と App Store 用の IPA を書き出す | 送らない |
+| `ios match_adhoc` | App ID の登録と AdHoc の profile の作成・更新だけを行う | 送らない（Apple 側に profile を作る） |
 | `ios testflight_internal` | `tester_ipas` の IPA を TestFlight の内部テストへ | TestFlight |
 | `ios appstore_ipa` | match(appstore) + gym(app-store) で IPA を作る | 送らない |
 | `ios store_dry_run` | `appstore_ipa` → `verify:true` なら ASC のパッケージ検証 | 送らない |
 | `ios beta` | `appstore_ipa` → TestFlight アップロード | TestFlight |
-| `android play_internal` | AAB を内部テストトラックへ（`status:` は `draft` か `completed`。`validate_only:true` で検証のみ） | Play（内部テスト） |
+| `android play_internal` | AAB を内部テストトラックへ（`status:` は `draft` か `completed`。`validate_only:true` で検証のみ。`version_code:` の番号がもうあれば送らない） | Play（内部テスト） |
 
 `bundle exec fastlane lanes` で一覧が出る。メタデータ・スクショをストアへ上げる lane は**置いていない**（文言・スクショの確定は提出時の判断なので、#55 で `deliver` / `supply` を手で流す）。
 

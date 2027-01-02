@@ -31,6 +31,7 @@ GitHub Actions → `Deliver` → Run workflow:
 | platform | android / ios / both |
 | target | `prod` = 本番（既定）。`stg` = 検証版 |
 | provision_ios | iOS の profile を match で作り直す（stg 初回・端末追加時のみ ON） |
+| profile_only | iOS の profile だけを作って止まる。ビルドも配布もしない |
 | stores | stg では使わん（ストアへは送らん） |
 | release_notes | テスターに見せる文面。空なら `<target> <sha>` |
 | dry_run | 配らず、前提・ビルド・署名だけを確かめる |

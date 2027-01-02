@@ -6,15 +6,27 @@
 # マージが入ると先頭とは違うが、その版を配る実行はほかに無く、止めると誰にも届かなくなる。
 # 実行の番号は再実行しても変わらないので、自分より番号の大きい push の実行があれば追い越されている。
 # ONLY_SUCCEEDED=true: 成功で終わった実行だけを見る（iOS を配った後の Android を、動いている途中の配布のために止めない）
+# その新しい配布が失敗か取り消しで終わっていれば、この実行が黙って止まると誰にも届かない。赤で終わって知らせる。
+# push の実行は一覧に自分がいるはずなので、最新が自分より古い時は、一覧が古くて新しい配布を見落とす。配らずに赤で終わる
 set -euo pipefail
 current=true
 status=''
 [ "${ONLY_SUCCEEDED:-}" != true ] || status='&status=success'
 if [ "$GITHUB_REF" = refs/heads/main ]; then
-  newest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deliver.yml/runs?branch=main&event=push&per_page=1$status" \
-    --jq '.workflow_runs[0].run_number // 0')
+  line=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deliver.yml/runs?branch=main&event=push&per_page=1$status" \
+    --jq '.workflow_runs[0] | "\(.run_number // 0) \(.status // "") \(.conclusion // "")"')
+  read -r newest state conclusion <<< "$line"
   [[ "$newest" =~ ^[0-9]+$ ]] || { echo "::error::配布の実行の一覧を読めない"; exit 1; }
+  if [ "$GITHUB_EVENT_NAME" = push ] && [ "${ONLY_SUCCEEDED:-}" != true ] && [ "$newest" -lt "$GITHUB_RUN_NUMBER" ]; then
+    echo "::error::配布の実行の一覧にこの実行（#${GITHUB_RUN_NUMBER}）が無い。新しい配布を見落とすので配らない。少し待って再実行する"
+    exit 1
+  fi
   if [ "$newest" -gt "$GITHUB_RUN_NUMBER" ]; then
+    if [ "$state" = completed ] && [ "$conclusion" != success ]; then
+      echo "::error::main の新しい配布（#${newest}）が成功せずに終わっている（${conclusion}）。この実行からも配らないので、#${newest} を再実行する"
+      echo "- 配っていない（main の新しい配布 #${newest} が成功せずに終わっている。#${newest} を再実行する）" >> "$GITHUB_STEP_SUMMARY"
+      exit 1
+    fi
     current=false
     echo "::warning::main の新しい配布（#${newest}）があるので、この実行からは配らない。頼んで流した実行なら、今の main で流し直す"
     echo "- 配っていない（main に新しい配布 #${newest} がある）" >> "$GITHUB_STEP_SUMMARY"
