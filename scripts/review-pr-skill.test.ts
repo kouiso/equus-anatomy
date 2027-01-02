@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -339,7 +339,7 @@ describe('review-pr skill の取得の道具', () => {
   const PARTIAL = '[{"body":"Refs o/z#9 https://example.com/partial"},{"body":"https://exa'
 
   // 本物の GitHub に触れないように、PATH の先頭へ偽の gh を置いて流す
-  const run = (script: string, args: string[], prBody: string, failIssue = false, chain: Record<string, string> = {}, comments: unknown[] = [], broken: Record<string, Failure> = {}) => {
+  const run = (script: string, args: string[], prBody: string, failIssue = false, chain: Record<string, string> = {}, comments: unknown[] = [], broken: Record<string, Failure> = {}, leftover: Record<string, string> = {}) => {
     const dir = mkdtempSync(join(tmpdir(), 'review-pr-'))
     const fake = `#!/usr/bin/env node
 const a = process.argv.slice(2)
@@ -360,6 +360,9 @@ else if (a[0] === 'issue') {
 `
     writeFileSync(join(dir, 'gh'), fake)
     chmodSync(join(dir, 'gh'), 0o755)
+    // 前の回が出力先に残したファイル
+    mkdirSync(join(dir, 'out'))
+    for (const [name, text] of Object.entries(leftover)) writeFileSync(join(dir, 'out', name), text)
     const result = spawnSync('bash', [join(ASSETS, script), ...args, ...(script.startsWith('spec') ? [join(dir, 'out')] : [])], {
       encoding: 'utf8',
       env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ''}` },
@@ -488,6 +491,14 @@ else if (a[0] === 'issue') {
     }
     const parents = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #5', false, { '5': 'Refs: #7 / #8、#9' })
     for (const n of [7, 8, 9]) expect(parents.stdout).toContain(`親Issue: o/r#${n} `)
+  })
+
+  it('出力先に前の回のファイルが残っていても、今回取っていない linked issue は取れた事にしない', () => {
+    const leftover = { 'issue-o__c-3.json': '{"title":"前の回の題","body":""}', 'issue-o__c-3-comments.json': '[]' }
+    const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs o/a#1', false, { '1': 'o/b#2', '2': 'o/c#3' }, [], {}, leftover)
+    expect(result.stdout).toContain('| linked issue | o/c#3 | ❌ 未取得（2階層の先） |')
+    expect(result.stdout).not.toContain('前の回の題')
+    expect(result.status).toBe(3)
   })
 
   it('bot の設定画面の URL は未取得に数えず、ほかの外部 URL は数える', () => {

@@ -87,7 +87,7 @@ mapfile -t BODYISSUES < <( { jq -r .body "$pr_json"; \
     bodies "$OUT/pr-inline.json"; \
     bodies "$OUT/pr-reviews.json"; } | issue_refs "$REPO" )
 
-declare -A SEEN FAILED COMMENT_FAILED
+declare -A SEEN FAILED COMMENT_FAILED FETCHED
 SEEN["$REPO#$PR"]=1   # PR 自身への参照は linked issue に数えない
 ALLISSUES=()
 for i in "${ISSUES[@]}" "${BODYISSUES[@]}"; do
@@ -105,6 +105,7 @@ for depth in 1 2; do
     f=$(issue_file "$ref")
     gh issue view "$inum" --repo "$irepo" --json number,title,body,state \
       > "$f.json" 2>/dev/null && complete_json "$f.json" || { FAILED[$ref]=1; rm -f "$f.json"; continue; }
+    FETCHED[$ref]=1   # 出力先には前の回のファイルが残るので、取ったかはファイルの有無で見ない
     gh api "repos/$irepo/issues/$inum/comments" --paginate \
       > "$f-comments.json" 2>/dev/null && complete_json "$f-comments.json" || COMMENT_FAILED[$ref]=1  # 本文と取れた分は残して参照と URL を拾う
     while read -r sub; do
@@ -124,7 +125,7 @@ for ref in "${ALLISSUES[@]}"; do
     continue
   fi
   f=$(issue_file "$ref")
-  if [ ! -f "$f.json" ]; then
+  if [ -z "${FETCHED[$ref]:-}" ]; then
     add_row "linked issue" "$ref" "❌ 未取得（2階層の先）"
     gaps=$((gaps+1))
     continue
