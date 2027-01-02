@@ -121,7 +121,7 @@ jobs:
       - if: steps.plan.outputs.build == 'true'
         name: Decode pinned debug keystore
         run: |
-          # 固定のデバッグ鍵を使い回す（署名と app id が変わらんので FAD でそのまま上書き更新できる）
+          # 固定のデバッグ鍵を使い回す（アプリの ID が同じ版どうしなら、FAD でそのまま上書き更新できる）
           mkdir -p "$HOME/.android"
           printf '%s' "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | base64 -d > "$HOME/.android/debug.keystore"
           test -s "$HOME/.android/debug.keystore"
