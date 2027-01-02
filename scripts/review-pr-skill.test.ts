@@ -372,7 +372,7 @@ describe('review-pr skill の取得の道具', () => {
   const PARTIAL = '[{"body":"Refs o/z#9 https://example.com/partial"},{"body":"https://exa'
 
   // 本物の GitHub に触れないように、PATH の先頭へ偽の gh を置いて流す
-  const run = (script: string, args: string[], prBody: string, failIssue = false, chain: Record<string, string> = {}, comments: unknown[] = [], broken: Record<string, Failure> = {}, leftover: Record<string, string> = {}, pages: Record<string, unknown[][]> = {}, parentIssues: Record<string, string> = {}) => {
+  const run = (script: string, args: string[], prBody: string, failIssue = false, chain: Record<string, string> = {}, comments: unknown[] = [], broken: Record<string, Failure> = {}, leftover: Record<string, string> = {}, pages: Record<string, unknown[][]> = {}, parentIssues: Record<string, string> = {}, closing: string[] = []) => {
     const dir = mkdtempSync(join(tmpdir(), 'review-pr-'))
     const fake = `#!/usr/bin/env node
 const a = process.argv.slice(2)
@@ -389,7 +389,7 @@ if (mode) {
   // --jq は途中で切れた JSON を読めないので、cut でも 1 で終わる
   process.exit(mode === 'cut' && jqAt < 0 ? 0 : 1)
 }
-if (a[0] === 'pr' && a[1] === 'view') out({ title: 't', body: ${JSON.stringify(prBody)}, headRefOid: 'x', closingIssuesReferences: [] })
+if (a[0] === 'pr' && a[1] === 'view') out({ title: 't', body: ${JSON.stringify(prBody)}, headRefOid: 'x', closingIssuesReferences: ${JSON.stringify(closing.map((ref) => { const [owner, name, number] = ref.split(/[/#]/); return { number: Number(number), repository: { name, owner: { login: owner } } } }))} })
 else if (a[0] === 'issue') {
   if (${failIssue}) process.exit(1)
   out({ number: Number(a[2]), title: 'title of ' + repo, body: ${JSON.stringify(chain)}[a[2]] ?? '', state: 'OPEN' })
@@ -432,6 +432,14 @@ else if (a[0] === 'issue') {
     expect(result.stdout).toContain('linked issues: 2 件')
     const url = run('spec-fetch-coverage.sh', ['o/r', '1'], 'https://example.com/a/b#1')
     expect(url.stdout).toContain('linked issues: 0 件')
+  })
+
+  it.each([
+    ['spec-fetch-coverage.sh', 'o/c#5 — title of o/c'],
+    ['coverage-denominator.sh', '紐づくIssue: o/c#5 '],
+  ])('%s は、本文に番号が無くても GitHub が紐づけた Issue を読む', (tool, row) => {
+    const result = run(tool, ['o/r', '1'], '本文に番号は無い', false, {}, [], {}, {}, {}, {}, ['o/c#5'])
+    expect(result.stdout).toContain(row)
   })
 
   it('別の repo の同じ番号の Issue は上書きし合わない', () => {
