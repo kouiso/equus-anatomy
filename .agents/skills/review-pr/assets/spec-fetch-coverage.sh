@@ -66,7 +66,9 @@ issue_refs() {
   text=$(cat)
   { grep -oE 'https://github\.com/[^/]+/[^/]+/issues/[0-9]+' <<<"$text" \
       | sed -E 's#https://github.com/([^/]+)/([^/]+)/issues/([0-9]+)#\1/\2\#\3#'
-    grep -oE '(^|[^A-Za-z0-9_./#-])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' <<<"$text" \
+    # 番号の直後の / は並びの区切り。URL の断片と分けるため空白にしてから拾う
+    sed -E 's#(\#[0-9]+)/#\1 #g' <<<"$text" \
+      | grep -oE '(^|[^A-Za-z0-9_./#-])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' \
       | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+'
     { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$item(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$item)*" <<<"$text"
       grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<<"$text"

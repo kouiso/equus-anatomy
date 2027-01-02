@@ -268,7 +268,7 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     has('# 判定の後の bot の指摘（対象を選ぶために使う）')
     has('3本目は PR の会話欄の書き込み')
     has('3本目は updated_at で比べる')
-    has('.in_reply_to_id == null and .created_at > "<SUBMITTED_AT>")')
+    has('.user.login != "<REVIEWER_LOGIN>" and .created_at > "<SUBMITTED_AT>")')
     has('.body != "" and .submitted_at > "<SUBMITTED_AT>")')
     has('次の表のどれかの条件を満たさない限り「未対応」')
     has('仕様の根拠（Issue・設計・依頼者の決定）があり、現物が返信どおり仕様である')
@@ -293,6 +293,21 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     const approve = text.slice(text.indexOf('#### Phase 4b'), text.indexOf('### Phase 4c'))
     expect(approve).toContain('4a の Step 2 の「確かめの記録」')
     expect(approve).toContain('送ってから「未解決・未対応の数（N）」を数え直し')
+  })
+
+  it('判定の後の行の指摘は、既存スレッドへの bot の返信も拾う', () => {
+    const line = body.split('\n').find((entry) => entry.includes('pulls/<PR_NUMBER>/comments --jq \'.[] | select(.user.type == "Bot"')) ?? ''
+    const filter = (line.match(/--jq '(.*)'$/)?.[1] ?? '').replace('<REVIEWER_LOGIN>', 'me').replace('<SUBMITTED_AT>', '2027-01-01T00:00:00Z')
+    const comment = (login: string, type: string, created_at: string, text: string) => ({ user: { login, type }, in_reply_to_id: 123, created_at, path: 'p', body: text })
+    const input = JSON.stringify([
+      comment('b', 'Bot', '2027-01-02T00:00:00Z', 'reply-finding'),
+      comment('b', 'Bot', '2026-12-31T00:00:00Z', 'old'),
+      comment('me', 'Bot', '2027-01-02T00:00:00Z', 'own'),
+      comment('h', 'User', '2027-01-02T00:00:00Z', 'human'),
+    ])
+    const result = spawnSync('jq', ['-r', filter], { input, encoding: 'utf8' })
+    expect(result.status).toBe(0)
+    expect(result.stdout.trim().split('\n')).toEqual(['["b","2027-01-02T00:00:00Z","p","reply-finding"]'])
   })
 
   it('.claude 側の写しは SKILL.md と assets も正本と同じ', () => {
@@ -351,6 +366,8 @@ describe('review-pr skill の取得の道具', () => {
     const fake = `#!/usr/bin/env node
 const a = process.argv.slice(2)
 const jqAt = a.indexOf('--jq')
+// 本物の gh は --paginate が無いと1ページ目しか返さない
+const pagesOf = (k) => { const p = ${JSON.stringify(pages)}[k]; return p && (a.includes('--paginate') ? p : p.slice(0, 1)) }
 const out = (v) => process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v))
 const repo = a[a.indexOf('--repo') + 1]
 // 取得の失敗の形。1ページ目は誤りの本文、2ページ目は途中までの配列で、どちらも 1 で終わる。cut は途中で切れたのに 0 で終わる
@@ -365,12 +382,12 @@ if (a[0] === 'pr' && a[1] === 'view') out({ title: 't', body: ${JSON.stringify(p
 else if (a[0] === 'issue') {
   if (${failIssue}) process.exit(1)
   out({ number: Number(a[2]), title: 'title of ' + repo, body: ${JSON.stringify(chain)}[a[2]] ?? '', state: 'OPEN' })
-} else if (a[0] === 'api' && jqAt < 0 && a[1] in ${JSON.stringify(pages)}) {
+} else if (a[0] === 'api' && jqAt < 0 && pagesOf(a[1])) {
   // 本物の gh の --paginate と同じように、ページの配列を続けて出す
-  for (const page of ${JSON.stringify(pages)}[a[1]]) out(page)
+  for (const page of pagesOf(a[1])) out(page)
 } else if (a[0] === 'api') {
   // 本物の gh と同じように、--jq の式はページごとに流す
-  if (jqAt >= 0) for (const page of ${JSON.stringify(pages)}[a[1]] ?? [[]]) out(require('node:child_process').execFileSync('jq', ['-rc', a[jqAt + 1]], { input: JSON.stringify(page), encoding: 'utf8' }))
+  if (jqAt >= 0) for (const page of pagesOf(a[1]) ?? [[]]) out(require('node:child_process').execFileSync('jq', ['-rc', a[jqAt + 1]], { input: JSON.stringify(page), encoding: 'utf8' }))
   else out(a[1] === 'repos/o/r/issues/1/comments' ? ${JSON.stringify(comments)} : [])
 }
 `
@@ -457,6 +474,16 @@ else if (a[0] === 'issue') {
     const gap = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs #5', false, {}, [], {}, {}, deeper)
     expect(gap.stdout).toContain('| linked issue | o/r#8 | ❌ 未取得（2階層の先） |')
     expect(gap.status).toBe(3)
+  })
+
+  it('PR のコメントとレビューは、2ページ目の参照も拾う', () => {
+    const pages = {
+      'repos/o/r/issues/1/comments': [[{ body: '本文' }], [{ body: 'Refs #11' }]],
+      'repos/o/r/pulls/1/comments': [[{ body: '本文' }], [{ body: 'Refs #12' }]],
+      'repos/o/r/pulls/1/reviews': [[{ body: '本文' }], [{ body: 'Refs #13' }]],
+    }
+    const result = run('spec-fetch-coverage.sh', ['o/r', '1'], '本文', false, {}, [], {}, {}, pages)
+    for (const n of [11, 12, 13]) expect(result.stdout).toContain(`o/r#${n} — title of`)
   })
 
   it('同じ行で Issue の URL の後に並んだ番号も拾う', () => {
@@ -592,6 +619,25 @@ else if (a[0] === 'issue') {
       const result = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #5', false, { '5': 'Refs #7' }, [], { [path]: mode })
       expect(result.stdout, mode).toContain('?件')
       expect(result.status, mode).toBe(1)
+    }
+  })
+
+  it('Refs の無い / 区切りの owner/repo#番号 も2件目から拾い、URL の断片は数えない', () => {
+    const body = 'o/a#7/o/b#8/o/c#9\nhttps://example.com/x/y#1'
+    const spec = run('spec-fetch-coverage.sh', ['o/r', '1'], body)
+    const denominator = run('coverage-denominator.sh', ['o/r', '1'], body)
+    for (const ref of ['o/a#7', 'o/b#8', 'o/c#9']) {
+      expect(spec.stdout).toContain(`${ref} — title of`)
+      expect(denominator.stdout).toContain(`紐づくIssue: ${ref} `)
+    }
+    expect(spec.stdout).toContain('linked issues: 3 件')
+    expect(denominator.stdout).not.toContain('紐づくIssue: x/y#1')
+  })
+
+  it.each(FAILURES)('分母の PR と Issue の本体の取得の失敗（%s）は 1 で終わる', (mode) => {
+    for (const key of ['view', 'issue:5']) {
+      const result = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #5', false, {}, [], { [key]: mode })
+      expect(result.status, key).toBe(1)
     }
   })
 

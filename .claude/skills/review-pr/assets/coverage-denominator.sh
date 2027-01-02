@@ -16,6 +16,8 @@ REPO="$1"; shift
 TALLY=$(mktemp); FAILS=$(mktemp); trap 'rm -f "$TALLY" "$FAILS"' EXIT
 bump(){ echo x >> "$TALLY"; }
 fail(){ echo x >> "$FAILS"; }
+# 途中で切れた応答や空の応答は、gh が 0 で終わっても取れた事にしない
+complete_json() { printf '%s' "$1" | jq -se 'length > 0' >/dev/null 2>&1; }
 # --jq はページごとに走るので、1件1行にして全ページを通して数える
 count(){
   local out
@@ -45,7 +47,7 @@ for PR in "$@"; do
   echo "## 取得すべきものの総数 — $REPO#$PR"
   echo "=============================================================="
 
-  meta=$(gh pr view "$PR" --repo "$REPO" --json title,body,closingIssuesReferences 2>/dev/null) || {
+  meta=$(gh pr view "$PR" --repo "$REPO" --json title,body,closingIssuesReferences 2>/dev/null) && complete_json "$meta" || {
     echo "  !! gh pr view 失敗。取得できてへん = GAPS"; fail; continue; }
 
   echo "PR: $(printf '%s' "$meta" | jq -r .title)"
@@ -65,7 +67,8 @@ for PR in "$@"; do
   # 「Refs: <親Issue>」は最初から紐付け対象やない。2026-08-10 に落としたのはこの2つ
   # (example-site#17954 = Refs だけ / example-site#20983 = base が別PRで未紐付け)。
   { printf '%s' "$meta" | jq -r '.closingIssuesReferences[]? | "\(.repository.owner.login)/\(.repository.name) \(.number)"'
-    printf '%s' "$body" \
+    # 番号の直後の / は並びの区切り。URL の断片と分けるため空白にしてから拾う
+    printf '%s' "$body" | sed -E 's#(\#[0-9]+)/#\1 #g' \
       | grep -oE '(https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+|(^|[^A-Za-z0-9_./#-])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+)' \
       | grep -oE '(https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+)' \
       | sed -E 's|https?://github\.com/([^/]+/[^/]+)/issues/([0-9]+)|\1 \2|; s|^([^ #]+)#([0-9]+)$|\1 \2|'
@@ -73,7 +76,7 @@ for PR in "$@"; do
     printf '%s' "$body" | keyword_refs "$REPO" | sed 's|#| |'
   } | sort -u | while read -r irepo inum; do
       [ -n "${irepo:-}" ] && [ -n "${inum:-}" ] || continue
-      ib=$(gh issue view "$inum" --repo "$irepo" --json title,body 2>/dev/null) || {
+      ib=$(gh issue view "$inum" --repo "$irepo" --json title,body 2>/dev/null) && complete_json "$ib" || {
         echo "  !! $irepo#$inum を取得できない"; fail; continue; }
       n=$(count "repos/$irepo/issues/$inum/comments") || fail
       echo "  紐づくIssue: $irepo#$inum — $(printf '%s' "$ib" | jq -r .title)"

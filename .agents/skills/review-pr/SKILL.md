@@ -419,9 +419,9 @@ gh api --paginate repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/comments --jq '.[] | [.
 gh api --paginate repos/<OWNER>/<REPO>/issues/<PR_NUMBER>/comments --jq '.[] | [.user.login, .created_at, .body] | @json'
 gh api graphql -f query='{ repository(owner:"<OWNER>", name:"<REPO>") { pullRequest(number: <PR_NUMBER>) { author { login } lastEditedAt editor { login } } } }'
 # 判定の後の bot の指摘（対象を選ぶために使う）。<SUBMITTED_AT> と <REVIEWER_LOGIN> は、上の review の submitted_at と、reviews の API が返す user.login
-# 1本目は行に付いた新しい指摘、2本目は本文のある review、3本目は PR の会話欄の書き込み。本文を読み、指摘が無い物は数えない
+# 1本目は行に付いた新しい指摘（既存スレッドへの返信も）、2本目は本文のある review、3本目は PR の会話欄の書き込み。本文を読み、指摘が無い物は数えない
 # bot は会話欄の同じ書き込みを後から書き換えるので、3本目は updated_at で比べる
-gh api --paginate repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/comments --jq '.[] | select(.user.type == "Bot" and .user.login != "<REVIEWER_LOGIN>" and .in_reply_to_id == null and .created_at > "<SUBMITTED_AT>") | [.user.login, .created_at, .path, .body] | @json'
+gh api --paginate repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/comments --jq '.[] | select(.user.type == "Bot" and .user.login != "<REVIEWER_LOGIN>" and .created_at > "<SUBMITTED_AT>") | [.user.login, .created_at, .path, .body] | @json'
 gh api --paginate repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/reviews --jq '.[] | select(.user.type == "Bot" and .user.login != "<REVIEWER_LOGIN>" and .body != "" and .submitted_at > "<SUBMITTED_AT>") | [.user.login, .submitted_at, .body] | @json'
 gh api --paginate repos/<OWNER>/<REPO>/issues/<PR_NUMBER>/comments --jq '.[] | select(.user.type == "Bot" and .user.login != "<REVIEWER_LOGIN>" and .updated_at > "<SUBMITTED_AT>") | [.user.login, .updated_at, .body] | @json'
 ```
