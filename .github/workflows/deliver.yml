@@ -1,4 +1,6 @@
 name: Deliver
+# ios-device-sync.yml が、同じ端末の一覧の配布が動いているかを名前で見分ける。ほかの実行は既定の名前のまま
+run-name: ${{ inputs.device_digest && format('Deliver (device sync {0})', inputs.device_digest) || '' }}
 
 # main に入ったアプリの変更を、本番の ID のアプリとして FAD のテスターへ自動で届ける。
 # Google Play と TestFlight の内部テストへは、人が target=prod・stores で流した時だけ送る。
@@ -222,10 +224,12 @@ jobs:
           if [ "$GOOGLE" = failure ]; then
             printf 'android\tGoogle の認証\nios\tGoogle の認証\n' >> "$DELIVER_MISSING"
           fi
+          checkable=false
           for os in android ios; do
             ready=true
             if grep -q "^$os"$'\t' "$DELIVER_MISSING"; then ready=false; fi
             echo "${os}_ready=$ready" >> "$GITHUB_OUTPUT"
+            if [ "$ready" = true ] && [[ "$FAD_PLATFORM" = both || "$FAD_PLATFORM" = "$os" ]]; then checkable=true; fi
           done
           if [ "$GOOGLE" = skipped ]; then
             echo "- PR なので、Google の認証と Firebase のアプリ・グループは確かめていない" >> "$GITHUB_STEP_SUMMARY"
@@ -241,8 +245,8 @@ jobs:
             echo "- 足りない（${os}）: ${what}" >> "$GITHUB_STEP_SUMMARY"
           done < "$DELIVER_MISSING"
           # 何も配らない実行では、そろっている側のビルドと署名だけを確かめる。
-          # Google の認証が落ちた時はどちらも確かめていないので、赤で終わる
-          [ "$DRY_RUN" = true ] && [ "$GOOGLE" != failure ]
+          # 確かめられる OS が1つも無い時（Google の認証が落ちた時も）は、緑にすると確かめたように見えるので赤で終わる
+          [ "$DRY_RUN" = true ] && [ "$checkable" = true ]
 
   android:
     name: Android を作る
@@ -346,11 +350,12 @@ jobs:
   ios:
     name: iOS を作って配る
     needs: [preflight, android]
-    # Android のビルドが落ちた時は、iOS も配らない
+    # Android のビルドが落ちた時は、iOS も配らない。配らない実行で Android の前提が欠けて飛んだ時は、iOS だけでも確かめる
     if: >-
       !cancelled() && inputs.platform != 'android' && needs.preflight.result == 'success' &&
       needs.preflight.outputs.current == 'true' && needs.preflight.outputs.ios_ready == 'true' &&
-      (needs.android.result == 'success' || inputs.platform == 'ios')
+      (needs.android.result == 'success' || inputs.platform == 'ios' ||
+      (needs.preflight.outputs.dry_run == 'true' && needs.android.result == 'skipped'))
     runs-on: macos-latest
     timeout-minutes: 60
     permissions:
@@ -527,19 +532,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      # iOS を配った直後に新しいマージが来ても、片方だけで終えない。見直すのは、間が空く再実行と Android だけの時
+      # iOS を配った直後に新しいマージが来ても、片方だけで終えない。続けて配る時は、新しい配布が最後まで成功した時だけ止める。
+      # 間が空く再実行と Android だけの時は、動いている途中の物があっても止める
       - name: Stop if a newer delivery exists
-        id: newer
-        if: github.run_attempt > 1 || inputs.platform == 'android'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/deliver-current.sh
-
-      - name: Decide whether to send
         id: current
         env:
-          NEWER_CHECK: ${{ steps.newer.outputs.current }}
-        run: echo "current=${NEWER_CHECK:-true}" >> "$GITHUB_OUTPUT"
+          GH_TOKEN: ${{ github.token }}
+          ONLY_SUCCEEDED: ${{ github.run_attempt == 1 && inputs.platform != 'android' }}
+        run: bash scripts/deliver-current.sh
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
@@ -632,8 +632,9 @@ jobs:
   notify:
     name: 失敗を知らせる
     needs: [preflight, android, ios, android-deliver, record-devices]
-    # PR の dry run は、PR の画面で分かるので知らせない
-    if: failure() && github.event_name != 'pull_request'
+    # PR の dry run は、PR の画面で分かるので知らせない。
+    # 時間切れの job は failure ではなく cancelled になるので、それも拾う（人が止めた時も届く）
+    if: always() && github.event_name != 'pull_request' && (failure() || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -641,14 +642,15 @@ jobs:
       - name: Notify Horsemanager通知 space on failure
         env:
           WEBHOOK: ${{ secrets.GOOGLE_CHAT_WEBHOOK_URL }}
-          IOS_DELIVERED: ${{ needs.ios.outputs.delivered == 'true' && '届いた' || '届いていない' }}
+          IOS_DELIVERED: ${{ needs.ios.outputs.delivered == 'true' && '届いた' || (needs.ios.result == 'cancelled' && '途中で止まった（届いたかは実行のページで見る）' || '届いていない') }}
           ANDROID_RESULT: ${{ needs.android-deliver.result }}
         run: |
           set -euo pipefail
           android=届いていない
           [ "$ANDROID_RESULT" != success ] || android='配る job は成功'
           [ "$ANDROID_RESULT" != failure ] || android='配る job が失敗（届いたかは実行のページで見る）'
-          text="【equus】アプリの配布が失敗しました（FAD の iOS: $IOS_DELIVERED / Android: ${android}）$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          [ "$ANDROID_RESULT" != cancelled ] || android='途中で止まった（届いたかは実行のページで見る）'
+          text="【equus】アプリの配布が失敗したか、途中で止まりました（FAD の iOS: $IOS_DELIVERED / Android: ${android}）$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           payload="$(jq -n --arg t "$text" '{text:$t}')"
           # 失敗の文に送り先が出るので、curl の出力は残さない
           curl -fsS -X POST -H "Content-Type: application/json" -d "$payload" "$WEBHOOK" > /dev/null 2>&1 ||

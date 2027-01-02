@@ -15,9 +15,16 @@ const API = 'https://firebaseappdistribution.googleapis.com/v1'
 /** リリースノートに書く目印の行 */
 export const markerLine = (key) => `commit: ${key}`
 
-/** 目印の行が一字一句同じリリースを選ぶ */
+/**
+ * 目印が同じ最初のリリースを選ぶ。本文が別の目印を引用していても選ばないよう、最後の行だけを見る。
+ * 端末を足す配布の目印は「コミット/実行の番号」。コミットだけで探す時はそれも同じコミットと見る。
+ * 外すと、端末を足す前の古い IPA を配り直してしまう
+ */
 export function pickRelease(releases, key) {
-  return releases.find((r) => (r.releaseNotes?.text ?? '').split('\n').some((line) => line.trim() === markerLine(key)))
+  return releases.find((r) => {
+    const last = (r.releaseNotes?.text ?? '').trimEnd().split('\n').at(-1).trim()
+    return last === markerLine(key) || (!key.includes('/') && last.replace(/\/\d+$/, '') === markerLine(key))
+  })
 }
 
 async function call(fetchImpl, token, url, init = {}) {
@@ -33,6 +40,8 @@ export async function reuseRelease({ app, group, key, token, fetchImpl = fetch }
   do {
     const url = new URL(`${API}/${parent}/releases`)
     url.searchParams.set('pageSize', '100')
+    // 最初に見つけた物が一番新しい物になるようにする
+    url.searchParams.set('orderBy', 'createTime desc')
     if (pageToken) url.searchParams.set('pageToken', pageToken)
     const page = await call(fetchImpl, token, url)
     const found = pickRelease(page.releases ?? [], key)

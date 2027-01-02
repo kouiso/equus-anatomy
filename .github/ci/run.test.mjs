@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import vm from 'node:vm';
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 function fixture(t) {
@@ -358,17 +359,72 @@ function runOf(file, name) {
 test('preflight is red when nothing could be checked, and green only for a usable dry run', t => {
   const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'equus-verdict-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const run = (missing, DRY_RUN, GOOGLE) => {
+  const run = (missing, DRY_RUN, GOOGLE, FAD_PLATFORM = 'both') => {
     for (const name of ['output', 'summary']) writeFileSync(path.join(dir, name), '');
     writeFileSync(path.join(dir, 'missing'), missing);
     const r = spawnSync('bash', ['-e', '-c', runOf('deliver.yml', 'Stop unless everything is ready')], { encoding: 'utf8', env: {
-      PATH: process.env.PATH, DRY_RUN, GOOGLE, DELIVER_MISSING: path.join(dir, 'missing'), GITHUB_OUTPUT: path.join(dir, 'output'), GITHUB_STEP_SUMMARY: path.join(dir, 'summary') } });
+      PATH: process.env.PATH, DRY_RUN, GOOGLE, FAD_PLATFORM, DELIVER_MISSING: path.join(dir, 'missing'), GITHUB_OUTPUT: path.join(dir, 'output'), GITHUB_STEP_SUMMARY: path.join(dir, 'summary') } });
     return [r.status, readFileSync(path.join(dir, 'output'), 'utf8').trim().split('\n').join(' ')];
   };
   assert.deepEqual(run('', 'false', 'success'), [0, 'android_ready=true ios_ready=true']);
   assert.deepEqual(run('ios\tx\n', 'false', 'success'), [1, 'android_ready=true ios_ready=false']);
   assert.deepEqual(run('ios\tx\n', 'true', 'skipped'), [0, 'android_ready=true ios_ready=false']);
   assert.deepEqual(run('', 'true', 'failure'), [1, 'android_ready=false ios_ready=false']);
+  assert.deepEqual(run('android\tx\n', 'true', 'skipped'), [0, 'android_ready=false ios_ready=true']);
+  assert.deepEqual(run('android\tx\nios\tx\n', 'true', 'skipped'), [1, 'android_ready=false ios_ready=false']);
+  // 頼まれていない OS は見ていないので、そろっている数に入れない
+  assert.deepEqual(run('android\tx\n', 'true', 'success', 'android'), [1, 'android_ready=false ios_ready=true']);
+});
+
+// job の if を実際に計算する。式の書き方は、ハイフンの入った名前と * のほかは JavaScript と同じ
+function jobRuns(name, { needs = {}, inputs = {}, github = {}, failed = false, cancelled = false }) {
+  const text = jobsOf(withoutComments(readWorkflow('deliver.yml'))).find(x => x.name === name).text;
+  const condition = text.match(/^ {4}if: (?:>-\n((?: {6}.*\n)+)|(.*)\n)/m);
+  const code = (condition[1] ?? condition[2]).replace('needs.*.result', 'results').replace(/needs\.([\w-]+)/g, "needs['$1']");
+  return Boolean(vm.runInNewContext(code, {
+    needs, inputs, github, results: Object.values(needs).map(x => x.result),
+    always: () => true, failure: () => failed, cancelled: () => cancelled, contains: (list, x) => list.includes(x),
+  }));
+}
+
+test('iOS is still checked when Android was skipped, but only on a dry run', () => {
+  const run = (result, dry_run, platform) => jobRuns('ios', { inputs: { platform }, needs: {
+    preflight: { result: 'success', outputs: { current: 'true', ios_ready: 'true', dry_run } }, android: { result } } });
+  assert.equal(run('success', 'false'), true);
+  assert.equal(run('skipped', 'true'), true);
+  assert.equal(run('skipped', 'false'), false);
+  assert.equal(run('skipped', 'false', 'ios'), true);
+  for (const dry of ['true', 'false']) assert.equal(run('failure', dry), false);
+});
+
+test('Android follows only a delivered iOS, and a PR must be from the owner', () => {
+  const deliver = (delivered, platform, dry_run = 'false') => jobRuns('android-deliver', { inputs: { platform }, needs: {
+    preflight: { outputs: { dry_run } }, android: { result: 'success' }, ios: { outputs: { delivered } } } });
+  assert.equal(deliver('true'), true);
+  assert.equal(deliver(undefined), false);
+  assert.equal(deliver(undefined, 'android'), true);
+  assert.equal(deliver('true', 'both', 'true'), false);
+  // TestFlight で落ちても印が残るように、印は送信より前に出す
+  const ios = jobsOf(withoutComments(readWorkflow('deliver.yml'))).find(x => x.name === 'ios').text;
+  const mark = ios.indexOf("echo 'delivered=true'");
+  assert.ok(mark > 0 && mark < ios.indexOf('ios testflight_internal'));
+
+  const repository = 'kouiso/equus-anatomy';
+  const pr = (login, full_name = repository, draft = false) => jobRuns('preflight', { github: {
+    repository, repository_owner: 'kouiso', event_name: 'pull_request', event: { pull_request: { draft, head: { repo: { full_name } }, user: { login } } } } });
+  assert.equal(pr('kouiso'), true);
+  assert.equal(pr('someone'), false);
+  assert.equal(pr('kouiso', 'someone/equus-anatomy'), false);
+  assert.equal(pr('kouiso', repository, true), false);
+});
+
+test('a failed or timed out delivery is reported', () => {
+  const run = (result, failed = false, event_name = 'push') => jobRuns('notify', { failed, github: { event_name }, needs: { preflight: { result: 'success' }, ios: { result } } });
+  assert.equal(run('failure', true), true);
+  assert.equal(run('cancelled'), true);
+  assert.equal(run('success'), false);
+  assert.equal(run('skipped'), false);
+  assert.equal(run('cancelled', false, 'pull_request'), false);
 });
 
 test('the device list is remembered only after iOS was delivered', () => {
@@ -390,7 +446,7 @@ function runScript(t, script, { env = {}, gh = 'exit 1', git = 'exit 1' }) {
   writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\n${gh}\n`, { mode: 0o755 });
   writeFileSync(path.join(dir, 'git'), `#!/bin/sh\n${git}\n`, { mode: 0o755 });
   for (const name of ['output', 'summary', 'missing']) writeFileSync(path.join(dir, name), '');
-  const result = spawnSync('bash', [path.join(source, script)], {
+  const result = spawnSync('bash', [path.resolve(source, script)], {
     cwd: source, encoding: 'utf8',
     env: { PATH: `${dir}:${path.dirname(process.execPath)}:${process.env.PATH}`, HOME: dir, GITHUB_OUTPUT: path.join(dir, 'output'), GITHUB_STEP_SUMMARY: path.join(dir, 'summary'), DELIVER_MISSING: path.join(dir, 'missing'), ...env },
   });
@@ -405,6 +461,16 @@ test('a delivery stops when a newer push run exists, also on a rerun', t => {
   assert.equal(run(11, 12).output, 'current=true\n');
   assert.equal(run(13, 12).output, 'current=false\n');
   assert.equal(run(13, 12, 'refs/pull/1/merge').output, 'current=true\n');
+  // iOS に続けて配る Android は、成功で終わった新しい配布がある時だけ止める
+  const afterIos = (succeeded, ONLY_SUCCEEDED) => runScript(t, 'scripts/deliver-current.sh', {
+    gh: `case "$*" in *status=success*) echo ${succeeded};; *) echo 13;; esac`,
+    env: { GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_NUMBER: '12', ONLY_SUCCEEDED },
+  }).output;
+  assert.equal(afterIos(11, 'true'), 'current=true\n');
+  assert.equal(afterIos(13, 'true'), 'current=false\n');
+  assert.equal(afterIos(11, 'false'), 'current=false\n');
+  const send = jobsOf(withoutComments(readWorkflow('deliver.yml'))).find(x => x.name === 'android-deliver').text;
+  assert.match(send, /id: current\n {8}env:\n.*\n {10}ONLY_SUCCEEDED: \$\{\{ github\.run_attempt == 1 && inputs\.platform != 'android' \}\}\n/);
   // 一覧を読めない時は、配ってよい事にしない
   const broken = run('', 12);
   assert.notEqual(broken.status, 0);
@@ -432,4 +498,27 @@ test('the signing check names everything missing on both platforms', t => {
   assert.match(both, /^android\t.*ANDROID_KEY_ALIAS$/m);
   assert.match(both, /^ios\t.*ASC_KEY_ID$/m);
   assert.match(both, /^ios\t.*profile$/m);
+});
+
+test('the same device list is not delivered twice at once', t => {
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'equus-sync-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = path.join(dir, 'trigger.sh');
+  writeFileSync(script, runOf('ios-device-sync.yml', 'Trigger iOS rebuild & redistribute'));
+  const started = (runs, list = 'cat "$RUNS"') => {
+    const log = path.join(dir, 'started');
+    writeFileSync(log, '');
+    writeFileSync(path.join(dir, 'runs.json'), JSON.stringify({ workflow_runs: runs }));
+    const r = runScript(t, script, { gh: `if [ "$1" = api ]; then ${list}; else echo "$*" >> "$LOG"; fi`, env: { DIGEST: 'abc', GITHUB_REPOSITORY: 'o/r', RUNS: path.join(dir, 'runs.json'), LOG: log } });
+    return [r.status, readFileSync(log, 'utf8').split('\n').length - 1];
+  };
+  const run = (status, digest) => ({ status, display_title: `Deliver (device sync ${digest})` });
+  assert.deepEqual(started([]), [0, 1]);
+  for (const status of ['queued', 'in_progress']) assert.deepEqual(started([run(status, 'abc')]), [0, 0]);
+  // 終わった物は、失敗していればもう一度配る。届いた物は cache が止める
+  assert.deepEqual(started([run('completed', 'abc'), run('in_progress', 'def')]), [0, 1]);
+  const [status, count] = started([], 'exit 1');
+  assert.notEqual(status, 0);
+  assert.equal(count, 0);
+  assert.match(readWorkflow('deliver.yml'), /^run-name: .*format\('Deliver \(device sync \{0\}\)', inputs\.device_digest\)/m);
 });

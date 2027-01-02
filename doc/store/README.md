@@ -48,11 +48,11 @@ iOS の最初の profile は、人が `deliver.yml` を main で `target=prod`�
 | ストアへ出す直前 | `deliver.yml` を main で `target=prod`・`stores` | FAD に加えて、Google Play と TestFlight の内部テストへ送る。審査と公開は人が各コンソールで行う |
 | 配らずに全部確かめたい | `deliver.yml` を main で `dry_run` | Google の認証と Firebase の登録まで見て、ビルドと署名を確かめる。`provision_ios` を一緒に選んでも、Apple 側には何も作らない |
 
-失敗すると Google Chat の通知スペースに実行の URL が届く（PR の dry run では送らない）。実行結果のページの上に出る「足りない」「配っていない」の行を先に見る。
+失敗した時と、時間切れや手動で止まった時は、Google Chat の通知スペースに実行の URL が届く（PR の dry run では送らない）。実行結果のページの上に出る「足りない」「配っていない」の行を先に見る。
 
 | 表示 | 直し方 |
 |---|---|
-| 足りない（android / ios） | 名前の出た物を用意して「全部を再実行」。iOS の最初の profile を `provision_ios` の実行で作った時は、その実行が両方の OS を配るので、止まった方は再実行しない（同じコミットが FAD に2つ並ぶ） |
+| 足りない（android / ios） | 名前の出た物を用意して「全部を再実行」。iOS の最初の profile を `provision_ios` の実行で作った時は、その実行が両方の OS を配るので、止まった方の再実行は要らない |
 | 配っていない（main に新しい配布がある） | 直さなくてよい。新しい方が届く。`provision_ios` で流した物なら、今の main で流し直す |
 | 足りない（Google の認証） | `main` の `dry_run` でも赤で終わる。下の「Google の認証」を直して流し直す |
 | `iOS を作って配る`・`Android を配る` の失敗 | 「失敗した job だけ再実行」。同じコミットのリリースが FAD にあれば新しく作らない |

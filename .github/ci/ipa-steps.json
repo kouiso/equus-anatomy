@@ -1,6 +1,6 @@
 {
   "deliver.yml:ios": {
-    "657e7f076f064e33": "steps より前",
+    "7a8eb6a44f162e0a": "steps より前",
     "64139ab25b100f10": "actions/checkout",
     "47977655a02abc86": "pnpm/action-setup",
     "0c76a626b312cc11": "actions/setup-node",
@@ -47,7 +47,7 @@
   },
   "files": {
     "fastlane/Fastfile": "9e4c0fe1efb4c818",
-    "scripts/deliver-current.sh": "48acf631fa4d71cc",
-    "scripts/fad-release.mjs": "50adad48b2fab002"
+    "scripts/deliver-current.sh": "4a5b9d704ea87f7f",
+    "scripts/fad-release.mjs": "51750cc2b13f3214"
   }
 }

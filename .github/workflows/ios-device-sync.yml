@@ -380,6 +380,14 @@ jobs:
           DIGEST: ${{ steps.devices.outputs.digest }}
         run: |
           set -euo pipefail
+          # 端末の一覧を覚えるのは iOS が届いた後なので、その前に次の回が来ると同じ配布を二重に起動する。
+          # deliver.yml の run-name に入る一覧のハッシュで、終わっていない同じ配布を見分ける
+          active=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deliver.yml/runs?event=workflow_dispatch&per_page=100" |
+            jq --arg d "$DIGEST" '[.workflow_runs[] | select(.status != "completed" and (.display_title | contains($d)))] | length')
+          if [ "$active" -gt 0 ]; then
+            echo "- 同じ端末の一覧の配布が動いているので、起動しない" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           # WHY: provision_ios:true を付けると deliver.yml 側の match が
           # force_for_new_devices で profile を作り直してから署名するので、
           # ここでは match を別途回さず再配布に委譲する。
