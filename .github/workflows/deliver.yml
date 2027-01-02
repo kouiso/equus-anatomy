@@ -51,6 +51,10 @@ on:
       - scripts/patch-android-signing.ts
       - scripts/deliver-*
       - scripts/fad-target.mjs
+      - scripts/fad-app.mjs
+      - scripts/fad-release.mjs
+      - scripts/build-number.sh
+      - .github/ci/run.mjs
   workflow_dispatch:
     inputs:
       platform:
@@ -86,10 +90,15 @@ on:
         default: ''
         type: string
       dry_run:
-        description: 何も配らず、前提・ビルド・署名だけを確かめる
+        description: 何も配らず、前提・ビルド・署名だけを確かめる（provision_ios を選んでも、Apple 側には何も作らない）
         required: false
         default: false
         type: boolean
+      device_digest:
+        description: 端末の一覧の鍵付きハッシュ（ios-device-sync.yml が渡す。手で流す時は空）
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -174,7 +183,7 @@ jobs:
         env:
           MATCH_GIT_URL: git@github.com:ritmo-inc/apple-certificate.git
           # 新しい ID の最初の profile は人が流した時だけ作る。端末の確認の定期実行には作らせない
-          ALLOW_NEW_PROFILE: ${{ inputs.provision_ios == true && github.actor != 'github-actions[bot]' }}
+          ALLOW_NEW_PROFILE: ${{ inputs.provision_ios == true && inputs.dry_run != true && github.actor != 'github-actions[bot]' }}
           HAS_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
           HAS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
           HAS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
@@ -231,8 +240,9 @@ jobs:
             echo "::$level::足りない（${os}）: ${what}"
             echo "- 足りない（${os}）: ${what}" >> "$GITHUB_STEP_SUMMARY"
           done < "$DELIVER_MISSING"
-          # 何も配らない実行では、そろっている側のビルドと署名だけを確かめる
-          [ "$DRY_RUN" = true ]
+          # 何も配らない実行では、そろっている側のビルドと署名だけを確かめる。
+          # Google の認証が落ちた時はどちらも確かめていないので、赤で終わる
+          [ "$DRY_RUN" = true ] && [ "$GOOGLE" != failure ]
 
   android:
     name: Android を作る
@@ -350,7 +360,7 @@ jobs:
       # Google に身分証を見せるため
       id-token: write
     outputs:
-      delivered: ${{ steps.current.outputs.current }}
+      delivered: ${{ steps.delivered.outputs.delivered }}
     env:
       EXPECTED_ID: ${{ needs.preflight.outputs.ios_id }}
     steps:
@@ -420,7 +430,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
-          PROVISION: ${{ inputs.provision_ios || false }}
+          PROVISION: ${{ inputs.provision_ios == true && inputs.dry_run != true }}
         run: |
           bundle exec fastlane ios tester_ipas \
             "stg:$([ "$TARGET" = stg ] && echo true || echo false)" \
@@ -478,6 +488,12 @@ jobs:
             --release-notes "$(printf '%s\n\ncommit: %s' "$RELEASE_NOTES" "$DELIVERY_KEY")" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
           echo "- Firebase App Distribution: 配布した（\`$EXPECTED_ID\` → \`$FAD_GROUP\`）" >> "$GITHUB_STEP_SUMMARY"
 
+      # この後の TestFlight で落ちても、Android を FAD へ配れるように、ここで届いた印を出す
+      - name: Mark the FAD delivery as done
+        id: delivered
+        if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true'
+        run: echo 'delivered=true' >> "$GITHUB_OUTPUT"
+
       - name: Send to TestFlight (internal testers)
         if: env.DRY_RUN != 'true' && steps.current.outputs.current == 'true' && env.TO_STORES == 'true' && hashFiles('build/ios/equus-anatomy-appstore.ipa') != ''
         env:
@@ -489,10 +505,11 @@ jobs:
   android-deliver:
     name: Android を配る
     needs: [preflight, android, ios]
-    # iOS を配り終えた時だけ配る。iOS が追い越されて配らなかった時は、Android も配らない
+    # iOS が FAD に届いた時だけ配る。iOS が追い越されて配らなかった時は、Android も配らない。
+    # iOS の job が TestFlight への送信で落ちても、FAD に届いていれば続ける
     if: >-
       !cancelled() && needs.preflight.outputs.dry_run != 'true' && needs.android.result == 'success' &&
-      (needs.ios.outputs.delivered == 'true' && needs.ios.result == 'success' || inputs.platform == 'android')
+      (needs.ios.outputs.delivered == 'true' || inputs.platform == 'android')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -587,3 +604,52 @@ jobs:
           fi
           bundle exec fastlane android play_internal "status:$PLAY_RELEASE_STATUS" "aab:$PWD/dist/app-release.aab"
           echo "- Google Play: 内部テストへ送った（\`$PLAY_RELEASE_STATUS\`）" >> "$GITHUB_STEP_SUMMARY"
+
+  # 端末の一覧は、その端末を入れた iOS が届いた後にだけ覚える。追い越されたり落ちたりした時は覚えないので、
+  # 次の端末の確認（ios-device-sync.yml）がもう一度この配布を起動する
+  record-devices:
+    name: 届けた端末の一覧を覚える
+    needs: ios
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && inputs.device_digest != '' &&
+      inputs.provision_ios == true && needs.ios.outputs.delivered == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Write the digest
+        env:
+          DIGEST: ${{ inputs.device_digest }}
+        run: |
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::device_digest の形が違う"; exit 1; }
+          mkdir -p .device-sync
+          printf '%s\n' "$DIGEST" > .device-sync/devices.hmac
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .device-sync/devices.hmac
+          key: fad-devices-v2-${{ inputs.device_digest }}
+
+  notify:
+    name: 失敗を知らせる
+    needs: [preflight, android, ios, android-deliver, record-devices]
+    # PR の dry run は、PR の画面で分かるので知らせない
+    if: failure() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Notify Horsemanager通知 space on failure
+        env:
+          WEBHOOK: ${{ secrets.GOOGLE_CHAT_WEBHOOK_URL }}
+          IOS_DELIVERED: ${{ needs.ios.outputs.delivered == 'true' && '届いた' || '届いていない' }}
+          ANDROID_RESULT: ${{ needs.android-deliver.result }}
+        run: |
+          set -euo pipefail
+          android=届いていない
+          [ "$ANDROID_RESULT" != success ] || android='配る job は成功'
+          [ "$ANDROID_RESULT" != failure ] || android='配る job が失敗（届いたかは実行のページで見る）'
+          text="【equus】アプリの配布が失敗しました（FAD の iOS: $IOS_DELIVERED / Android: ${android}）$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          payload="$(jq -n --arg t "$text" '{text:$t}')"
+          # 失敗の文に送り先が出るので、curl の出力は残さない
+          curl -fsS -X POST -H "Content-Type: application/json" -d "$payload" "$WEBHOOK" > /dev/null 2>&1 ||
+            { echo "::error::Chat への通知に失敗した"; exit 1; }

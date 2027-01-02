@@ -22,10 +22,7 @@ on:
         required: false
 
 permissions:
-  # 配布済みの SHA をこのリポジトリの STATE_BRANCH へ書く。r2-gallery 側へ書く権限は使わない
-  contents: write
-  # Google に身分証を見せるため
-  id-token: write
+  contents: read
 
 # 同じ main を二重に配らないよう直列化する
 concurrency:
@@ -47,6 +44,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      # Google に身分証を見せるため。APK を job の外に出さないので、配布はビルドと同じ job でする
+      id-token: write
+    outputs:
+      distributed: ${{ steps.distributed.outputs.done }}
+      state_location: ${{ steps.plan.outputs.state_location }}
+      record_sha: ${{ steps.plan.outputs.record_sha }}
     steps:
       - name: Decide whether to build and distribute
         id: plan
@@ -245,29 +250,10 @@ jobs:
             --app "$FAD_APP" \
             --release-notes "${{ steps.client.outputs.client }} main@${{ steps.plan.outputs.source_sha }}" \
             --testers "$OWNER" 2>&1 | sed -E 's#https?://[^[:space:]]+#<url 省略>#g'
-      - name: Record distributed source SHA
-        if: success() && (steps.plan.outputs.distribute == 'true' || steps.plan.outputs.state_location == 'legacy')
-        run: |
-          git clone --depth 1 "https://github.com/${{ github.repository }}.git" state
-          cd state
-          if git fetch --depth 1 origin "$STATE_BRANCH"; then
-            git checkout -B "$STATE_BRANCH" FETCH_HEAD
-          else
-            git checkout --orphan "$STATE_BRANCH"
-          fi
-          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          echo "${{ steps.plan.outputs.record_sha }}" > .source-sha
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          git add -A
-          # 同じ main を手で配り直した時は記録が変わらない。空 commit で落とさず成功扱いにする
-          if git diff --cached --quiet; then
-            echo "fad-dist-state は既に main@${{ steps.plan.outputs.record_sha }}"
-            exit 0
-          fi
-          git commit -qm "fad: distributed main@${{ steps.plan.outputs.record_sha }}"
-          # clone 元の設定へ token を残さないよう、push 先だけに付ける
-          git push "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$STATE_BRANCH"
+      - name: Mark the distribution as done
+        id: distributed
+        if: success() && steps.plan.outputs.distribute == 'true'
+        run: echo 'done=true' >> "$GITHUB_OUTPUT"
       - name: Flutter web build
         if: success() && inputs.build_web && steps.plan.outputs.build == 'true'
         run: |
@@ -280,3 +266,38 @@ jobs:
           name: flutter-web-dist
           path: r2g/flutter/build/web/**
           retention-days: 5
+
+  # このリポジトリへ書く権限は、配った SHA を記録するこの job だけに付ける
+  record:
+    needs: build
+    # 配った後に Web のビルドが落ちても記録する。記録が無いと、同じ main をもう一度配る
+    if: >-
+      !cancelled() && (needs.build.outputs.distributed == 'true' ||
+      (needs.build.result == 'success' && needs.build.outputs.state_location == 'legacy'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Record distributed source SHA
+        run: |
+          git clone --depth 1 "https://github.com/${{ github.repository }}.git" state
+          cd state
+          if git fetch --depth 1 origin "$STATE_BRANCH"; then
+            git checkout -B "$STATE_BRANCH" FETCH_HEAD
+          else
+            git checkout --orphan "$STATE_BRANCH"
+          fi
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          echo "${{ needs.build.outputs.record_sha }}" > .source-sha
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git add -A
+          # 同じ main を手で配り直した時は記録が変わらない。空 commit で落とさず成功扱いにする
+          if git diff --cached --quiet; then
+            echo "fad-dist-state は既に main@${{ needs.build.outputs.record_sha }}"
+            exit 0
+          fi
+          git commit -qm "fad: distributed main@${{ needs.build.outputs.record_sha }}"
+          # clone 元の設定へ token を残さないよう、push 先だけに付ける
+          git push "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$STATE_BRANCH"

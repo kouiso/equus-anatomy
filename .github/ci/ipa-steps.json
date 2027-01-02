@@ -1,0 +1,53 @@
+{
+  "deliver.yml:ios": {
+    "657e7f076f064e33": "steps より前",
+    "64139ab25b100f10": "actions/checkout",
+    "47977655a02abc86": "pnpm/action-setup",
+    "0c76a626b312cc11": "actions/setup-node",
+    "cae9d0096656a109": "pnpm install --frozen-lockfile",
+    "c14a093396214288": "expo prebuild (ios) + pod install",
+    "61bb24f6f6f5d6b2": "Verify AsyncStorage privacy manifest is present",
+    "cf8042fcbecb1a1a": "ruby/setup-ruby",
+    "e292a4cc6f3caf16": "Setup match deploy key",
+    "8b5d43f93c227a35": "Archive once, export for FAD and TestFlight",
+    "20aa119350edcf9b": "Verify IPA signature",
+    "e6608d6c01887821": "Stop if a newer delivery exists",
+    "83d68305f3baa326": "google-github-actions/auth",
+    "fdb884a527865773": "Reuse the release of the same commit",
+    "a7c4ed413b7ec771": "Distribute to Firebase App Distribution",
+    "f0bd418acdca0c0d": "Mark the FAD delivery as done",
+    "e566321e80c06a4b": "Send to TestFlight (internal testers)"
+  },
+  "ios-testflight.yml:ios": {
+    "46720381c4d61ed9": "steps より前",
+    "46a9c10ac643c6d6": "actions/checkout",
+    "47977655a02abc86": "pnpm/action-setup",
+    "0c76a626b312cc11": "actions/setup-node",
+    "cae9d0096656a109": "pnpm install --frozen-lockfile",
+    "2e8cd567e0f38762": "expo prebuild (ios) + pod install",
+    "61bb24f6f6f5d6b2": "Verify AsyncStorage privacy manifest is present",
+    "cf8042fcbecb1a1a": "ruby/setup-ruby",
+    "e292a4cc6f3caf16": "Setup match deploy key",
+    "20dabfb69a58ebff": "Create ASC app record (first time only)",
+    "c54f256c553f72d9": "Build appstore IPA + upload to TestFlight"
+  },
+  "store-build.yml:ios": {
+    "5d255ff1a50cc76d": "steps より前",
+    "80c3c0b160a61942": "Check iOS secrets",
+    "f68a3a7f78ace1fc": "actions/checkout",
+    "5ba1d0de4b9ac69c": "Decide build number",
+    "ccd42af31969c0b4": "pnpm/action-setup",
+    "1dc1fb5bbefbe5ad": "actions/setup-node",
+    "f7c79dfcf4ba15f4": "pnpm install --frozen-lockfile",
+    "d88504889c2af06b": "expo prebuild (ios) + pod install",
+    "f2d53db60848430e": "Verify AsyncStorage privacy manifest is present",
+    "ff46794b59b6002e": "ruby/setup-ruby",
+    "5649c467189dd549": "Setup match deploy key",
+    "71292056762624e9": "Build appstore IPA (no upload)"
+  },
+  "files": {
+    "fastlane/Fastfile": "9e4c0fe1efb4c818",
+    "scripts/deliver-current.sh": "48acf631fa4d71cc",
+    "scripts/fad-release.mjs": "50adad48b2fab002"
+  }
+}

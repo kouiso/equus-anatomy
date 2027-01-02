@@ -363,7 +363,8 @@ jobs:
 
       # 端末の一覧の鍵付きハッシュをキャッシュキーにして、UDID 集合が
       # 変わった時だけ profile 更新＋再配布を起動する。
-      # キャッシュ消失時の誤起動は冪等で害が無いので許容する
+      # キャッシュ消失時の誤起動は冪等で害が無いので許容する。
+      # 保存は deliver.yml が iOS を届けた後にする。届かなかった時は、次の回でもう一度起動する
       - name: Detect device set change
         id: cache
         if: steps.devices.outputs.count != '0'
@@ -376,6 +377,7 @@ jobs:
         if: steps.devices.outputs.count != '0' && steps.cache.outputs.cache-hit != 'true' && (github.event_name == 'schedule' || inputs.rebuild)
         env:
           GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.devices.outputs.digest }}
         run: |
           set -euo pipefail
           # WHY: provision_ios:true を付けると deliver.yml 側の match が
@@ -388,15 +390,7 @@ jobs:
             -f target=prod \
             -f stores=false \
             -f provision_ios=true \
+            -f device_digest="$DIGEST" \
             -f release_notes="device sync ($(date +%Y-%m-%d))"
           echo "deliver.yml (ios, prod, FAD だけ, provision_ios=true) を起動した"
           echo "- 新しい端末を登録し、FAD への再配布を起動した" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Save device set cache
-        # WHY: 明示 if は既定の success() チェックを上書きするので success() を
-        # 明示して、再配布の起動に失敗した時は cache を保存せず次回にリトライさせる
-        if: success() && steps.devices.outputs.count != '0' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .device-sync/devices.hmac
-          key: fad-devices-v2-${{ steps.devices.outputs.digest }}
