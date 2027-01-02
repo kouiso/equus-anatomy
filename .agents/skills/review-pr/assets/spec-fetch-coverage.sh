@@ -23,28 +23,38 @@ mkdir -p "$OUT"
 
 OWNER="${REPO%%/*}"
 
+# 途中で切れた応答や空の応答は、gh が 0 で終わっても取れた事にしない
+complete_json() { jq -se 'length > 0' "$1" >/dev/null 2>&1; }
+# 本文の文字列を出す。途中で切れた JSON でも、切れる前の本文は出す
+bodies() { jq -rn --stream 'inputs | select(length == 2 and (.[0] | length) == 2 and .[0][1] == "body") | .[1] // empty' "$1" 2>/dev/null; }
+
 pr_json="$OUT/pr.json"
 gh pr view "$PR" --repo "$REPO" \
   --json title,body,headRefOid,headRefName,baseRefName,changedFiles,additions,deletions,isDraft,reviewDecision,closingIssuesReferences \
-  > "$pr_json" 2>/dev/null || { echo "ERROR: cannot read $REPO#$PR" >&2; exit 1; }
+  > "$pr_json" 2>/dev/null && complete_json "$pr_json" || { echo "ERROR: cannot read $REPO#$PR" >&2; exit 1; }
 
 TITLE=$(jq -r .title "$pr_json")
 HEAD=$(jq -r .headRefOid "$pr_json")
 
 # --- collect every text surface of the PR itself -----------------------------
-gh pr diff "$PR" --repo "$REPO" > "$OUT/diff.patch" 2>/dev/null
-gh api "repos/$REPO/issues/$PR/comments" --paginate > "$OUT/pr-conversation.json" 2>/dev/null
-gh api "repos/$REPO/pulls/$PR/comments"  --paginate > "$OUT/pr-inline.json" 2>/dev/null
-gh api "repos/$REPO/pulls/$PR/reviews"   --paginate > "$OUT/pr-reviews.json" 2>/dev/null
-
 rows=""
+gaps=0
 add_row() { rows="${rows}| $1 | $2 | $3 |"$'\n'; }
+add_gap() { add_row "$1" "$2" "$3"; gaps=$((gaps+1)); }
 
-add_row "PR body + diff" "$REPO#$PR — $TITLE" "✅ fetched"
-for f in pr-conversation:会話コメント pr-inline:インラインコメント pr-reviews:レビュー; do
-  k="${f%%:*}"; label="${f##*:}"
-  n=$(jq 'length' "$OUT/$k.json" 2>/dev/null || echo 0)
-  add_row "PR $label" "read $n/$n" "✅ fetched"
+if gh pr diff "$PR" --repo "$REPO" > "$OUT/diff.patch" 2>/dev/null; then
+  add_row "PR body + diff" "$REPO#$PR — $TITLE" "✅ fetched"
+else
+  add_gap "PR body + diff" "$REPO#$PR — $TITLE" "❌ diff を取得できず"
+fi
+for f in issues/$PR/comments:pr-conversation:会話コメント pulls/$PR/comments:pr-inline:インラインコメント pulls/$PR/reviews:pr-reviews:レビュー; do
+  IFS=: read -r path k label <<<"$f"
+  if gh api "repos/$REPO/$path" --paginate > "$OUT/$k.json" 2>/dev/null && complete_json "$OUT/$k.json"; then
+    n=$(jq -s 'map(length) | add // 0' "$OUT/$k.json")
+    add_row "PR $label" "read $n/$n" "✅ fetched"
+  else
+    add_gap "PR $label" "$REPO#$PR" "❌ 取得できず"
+  fi
 done
 
 # issue の URL、owner/repo#番号、Refs #番号 を拾う。番号だけの形は $1（書かれた場所の repo）の issue とする
@@ -56,7 +66,7 @@ issue_refs() {
       | sed -E 's#https://github.com/([^/]+)/([^/]+)/issues/([0-9]+)#\1/\2\#\3#'
     grep -oE '(^|[^A-Za-z0-9_./#-])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' <<<"$text" \
       | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+'
-    { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$num(([[:space:]]*,[[:space:]]*|[[:space:]]+)$num)*" <<<"$text"
+    { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$num(([[:space:]]*(,|、|/)[[:space:]]*|[[:space:]]+)$num)*" <<<"$text"
       grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<<"$text"
     } | grep -oE "$num" | sed "s|^#|$1#|"
   } | sort -u
@@ -73,9 +83,9 @@ mapfile -t ISSUES < <(jq -r '.closingIssuesReferences[]? | "\(.repository.owner.
 # in the PR body — that is how example-org/example-site#17854 was missed. Scan every comment
 # surface, not just the body.
 mapfile -t BODYISSUES < <( { jq -r .body "$pr_json"; \
-    jq -r '.[].body // ""' "$OUT/pr-conversation.json" 2>/dev/null; \
-    jq -r '.[].body // ""' "$OUT/pr-inline.json" 2>/dev/null; \
-    jq -r '.[].body // ""' "$OUT/pr-reviews.json" 2>/dev/null; } | issue_refs "$REPO" )
+    bodies "$OUT/pr-conversation.json"; \
+    bodies "$OUT/pr-inline.json"; \
+    bodies "$OUT/pr-reviews.json"; } | issue_refs "$REPO" )
 
 declare -A SEEN FAILED COMMENT_FAILED
 SEEN["$REPO#$PR"]=1   # PR 自身への参照は linked issue に数えない
@@ -94,9 +104,9 @@ for depth in 1 2; do
     irepo="${ref%%\#*}"; inum="${ref##*\#}"
     f=$(issue_file "$ref")
     gh issue view "$inum" --repo "$irepo" --json number,title,body,state \
-      > "$f.json" 2>/dev/null || { FAILED[$ref]=1; rm -f "$f.json"; continue; }
+      > "$f.json" 2>/dev/null && complete_json "$f.json" || { FAILED[$ref]=1; rm -f "$f.json"; continue; }
     gh api "repos/$irepo/issues/$inum/comments" --paginate \
-      > "$f-comments.json" 2>/dev/null || { COMMENT_FAILED[$ref]=1; rm -f "$f-comments.json"; }  # 本文は残して参照を追う
+      > "$f-comments.json" 2>/dev/null && complete_json "$f-comments.json" || COMMENT_FAILED[$ref]=1  # 本文と取れた分は残して参照と URL を拾う
     while read -r sub; do
       [ -z "$sub" ] && continue
       [ -n "${SEEN[$sub]:-}" ] && continue
@@ -107,7 +117,6 @@ for depth in 1 2; do
   [ ${#frontier[@]} -eq 0 ] && break
 done
 
-gaps=0
 for ref in "${ALLISSUES[@]}"; do
   if [ -n "${FAILED[$ref]:-}" ]; then
     add_row "linked issue" "$ref" "❌ 取得できず"
@@ -134,7 +143,8 @@ done
 # --- every external URL seen anywhere, marked NOT fetched by default ---------
 # The model must close each of these in Phase 1.5 before Phase 2.
 # bot の App の紹介 URL と設定画面は仕様ではないので外す
-EXT=$(jq -c 'del(.. | objects | .performed_via_github_app)' "$OUT"/*.json 2>/dev/null \
+# ファイルごとに読む。途中で切れた JSON は生の文字のまま拾い、後ろのファイルを落とさない
+EXT=$(for j in "$OUT"/*.json; do jq -c 'del(.. | objects | .performed_via_github_app)' "$j" 2>/dev/null || { cat "$j"; echo; }; done \
   | grep -oE 'https?://[^"[:space:]\\)]+' \
   | grep -viE 'github\.com|githubusercontent|api\.github|vercel\.(com|sh)|vercel\.link|coderabbit|lgtmeow|storage\.googleapis|schema\.org|w3\.org|chatgpt\.com/(codex/cloud/)?settings' \
   | sed 's/[.,)]*$//' | sort -u)
