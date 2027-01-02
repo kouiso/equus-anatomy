@@ -22,6 +22,14 @@ count(){
   out=$(gh api "$1" --paginate --jq '.[] | 1') || { echo '?'; return 1; }
   printf '%s' "$out" | grep -c . || true
 }
+# Refs の行と閉じる語に並んだ番号を全部、owner/repo#番号 の形で出す。番号だけの形は $1 の repo
+keyword_refs() {
+  local text num='([[:alnum:]_.-]+/[[:alnum:]_.-]+)?#[0-9]+'
+  text=$(cat)
+  { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$num(([[:space:]]*,[[:space:]]*|[[:space:]]+)$num)*" <<<"$text"
+    grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<<"$text"
+  } | grep -oE "$num" | sed "s|^#|$1#|"
+}
 URLRE='https?://[^ )>"'"'"'`]+'
 emit_urls() {  # $1=label $2=text
   printf '%s' "$2" | grep -oE "$URLRE" \
@@ -59,9 +67,7 @@ for PR in "$@"; do
       | grep -oE '(https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+)' \
       | sed -E 's|https?://github\.com/([^/]+/[^/]+)/issues/([0-9]+)|\1 \2|; s|^([^ #]+)#([0-9]+)$|\1 \2|'
     # 番号だけの Refs #N は、この PR の repo の issue
-    printf '%s' "$body" \
-      | grep -oiE '(^|[^A-Za-z0-9_])(refs?|close[sd]?|fix(es|ed)?|resolve[sd]?):? +#[0-9]+' \
-      | grep -oE '[0-9]+$' | sed "s|^|$REPO |"
+    printf '%s' "$body" | keyword_refs "$REPO" | sed 's|#| |'
   } | sort -u | while read -r irepo inum; do
       [ -n "${irepo:-}" ] && [ -n "${inum:-}" ] || continue
       ib=$(gh issue view "$inum" --repo "$irepo" --json title,body 2>/dev/null) || {
@@ -71,8 +77,8 @@ for PR in "$@"; do
       echo "    本文 [ ] / コメント ${n}件 [ 0/${n} ]  ← 本文だけでは仕様やない。決定はコメントに載る"; bump
       emit_urls "  Issue#${inum}の外部リンク" "$(printf '%s' "$ib" | jq -r '.body // ""')"
       # Issue 本文が参照する親 Issue（Refs: / #NNNN）も分母に入れる
-      printf '%s' "$ib" | jq -r '.body // ""' | grep -oE '(Refs?|Parent|親)[^0-9]{0,8}#[0-9]+|https?://github\.com/[^/]+/[^/]+/issues/[0-9]+' \
-        | grep -oE '[0-9]+$' | sort -u | while read -r p; do
+      printf '%s' "$ib" | jq -r '.body // ""' | grep -oE '(Refs?|Parent|親)[^0-9]{0,8}#[0-9]+(([[:space:]]*,[[:space:]]*|[[:space:]]+)#[0-9]+)*|https?://github\.com/[^/]+/[^/]+/issues/[0-9]+' \
+        | grep -oE '#[0-9]+|/issues/[0-9]+' | grep -oE '[0-9]+$' | sort -u | while read -r p; do
             [ "$p" = "$inum" ] && continue
             pn=$(count "repos/$irepo/issues/$p/comments") || fail
             echo "    親Issue: $irepo#$p — 本文 [ ] / コメント ${pn}件 [ 0/${pn} ]"; bump

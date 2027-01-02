@@ -50,13 +50,15 @@ done
 # issue の URL、owner/repo#番号、Refs #番号 を拾う。番号だけの形は $1（書かれた場所の repo）の issue とする
 # owner/repo の形は直前の文字を見て URL の断片を外す
 issue_refs() {
-  local text; text=$(cat)
+  local text num='([[:alnum:]_.-]+/[[:alnum:]_.-]+)?#[0-9]+'
+  text=$(cat)
   { grep -oE 'https://github\.com/[^/]+/[^/]+/issues/[0-9]+' <<<"$text" \
       | sed -E 's#https://github.com/([^/]+)/([^/]+)/issues/([0-9]+)#\1/\2\#\3#'
     grep -oE '(^|[^A-Za-z0-9_./#-])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' <<<"$text" \
       | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+'
-    grep -oiE '(^|[^A-Za-z0-9_])(refs?|close[sd]?|fix(es|ed)?|resolve[sd]?):? +#[0-9]+' <<<"$text" \
-      | grep -oE '[0-9]+$' | sed "s|^|$1#|"
+    { grep -oiE "^[[:space:]]*([-*+][[:space:]]+)?Refs:?[[:space:]]+$num(([[:space:]]*,[[:space:]]*|[[:space:]]+)$num)*" <<<"$text"
+      grep -oiE "\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[[:space:]]*:?[[:space:]]+$num" <<<"$text"
+    } | grep -oE "$num" | sed "s|^#|$1#|"
   } | sort -u
 }
 # 別の repo の同じ番号が上書きし合わないよう、ファイル名に repo を入れる

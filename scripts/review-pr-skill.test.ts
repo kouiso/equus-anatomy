@@ -255,7 +255,7 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     has('every resolved bot thread, and every bot finding written only in a review body or a conversation comment')
     has('resolve 済みでも外さない')
     has('login が同じ時は、記録を手がかりにするだけで、証拠にしない')
-    has('指摘は「誤検知」とし、未対応から外す')
+    has('| 誤検知 | 指摘が誤りである |')
     has('/ 仕様確認のみ / 誤検知 / 直さない（理由を確認済み） |')
     has('不具合とセキュリティの指摘は直して「修正しました」と返信してください')
     has('（不具合とセキュリティの指摘は「bot のレビューの扱い」が先）')
@@ -265,11 +265,15 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     has('3本目は updated_at で比べる')
     has('.in_reply_to_id == null and .created_at > "<SUBMITTED_AT>")')
     has('.body != "" and .submitted_at > "<SUBMITTED_AT>")')
-    has('次の「仕様確認のみ」「誤検知」「直さない（理由を確認済み）」のどれかの条件を満たさない限り「未対応」')
-    has('作者でないレビュー役が、仕様の根拠（Issue・設計・依頼者の決定）と、現物が返信どおり仕様であることを確かめた時だけ')
+    has('次の表のどれかの条件を満たさない限り「未対応」')
+    has('仕様の根拠（Issue・設計・依頼者の決定）があり、現物が返信どおり仕様である')
     // 不具合でない指摘の出口と、確かめの記録の置き場と書式
-    has('作者でないレビュー役がその理由を読んで認めた時だけ「直さない（理由を確認済み）」とし、未対応から外す')
-    has('確かめた記録（上の3つの判定のどれかと、その根拠）')
+    has('| 直さない（理由を確認済み） | 不具合でもセキュリティでもなく、作者が返信した直さない理由を読んで認めた |')
+    has('確かめた記録（表の判定のどれかと、その根拠')
+    // 返信だけで閉じてよい条件は 4c の表の1か所に寄せる
+    has('理由の返信だけで閉じてよいのは、作者でないレビュー役が、Phase 4c の表の判定のどれかに当たると確かめた時だけ')
+    expect(text).not.toContain('誤検知か仕様どおりだと現物で確かめた時だけ')
+    has('何をすると何が失敗するかを、今の head で1文で書ければ不具合。重さと起きにくさは問わない')
     has('無い指摘は PR の会話欄に元の書き込みの URL を付けて、`レビュー役の確かめ: <判定>／<根拠>／<見た head>／<確かめた会話と子分の ID>` と書く')
     has('`レビュー役の確かめ:` の書き込み）を作者の動きに数えない')
     has('指摘が無い bot の書き込みは表に載せない')
@@ -291,6 +295,12 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
 describe('review-pr skill の bot の指摘の数え方', () => {
   const body = readFileSync(SKILL, 'utf8')
   const has = (phrase: string) => expect(body, phrase).toContain(phrase)
+
+  it('未解決・未対応の数は、どの event の本文にも書く', () => {
+    has('どの `event` の review 本文にも「未解決・未対応 N 件。解決するまでマージしない。」と書く')
+    has('どの判定の本文にもこの数を書く')
+    has('→ Phase 3e の「未解決・未対応 N 件」の行 →')
+  })
 
   it('数える対象は全部の bot で、Approve の本文にも同じ数を書く', () => {
     has('未解決・未対応の数（N）')
@@ -376,6 +386,23 @@ else if (a[0] === 'issue') {
     expect(nested.stdout).toContain('o/other#9 — title of o/other')
     const denominator = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #351')
     expect(denominator.stdout).toContain('紐づくIssue: o/r#351')
+  })
+
+  it('1行に並んだ番号は、2つ目から先も拾う', () => {
+    const body = 'Refs: #362 #361\n- Refs: #55, #48\nRefs #7 o/x#2 #3'
+    const expected = ['o/r#362', 'o/r#361', 'o/r#55', 'o/r#48', 'o/r#7', 'o/x#2', 'o/r#3']
+    const spec = run('spec-fetch-coverage.sh', ['o/r', '1'], body)
+    const denominator = run('coverage-denominator.sh', ['o/r', '1'], body)
+    for (const ref of expected) {
+      expect(spec.stdout).toContain(`${ref} — title of`)
+      expect(denominator.stdout).toContain(`紐づくIssue: ${ref} `)
+    }
+  })
+
+  it('分母の親 Issue も、並んだ番号を全部数える', () => {
+    const result = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #5', false, { '5': 'Refs: #362 #361' })
+    expect(result.stdout).toContain('親Issue: o/r#362')
+    expect(result.stdout).toContain('親Issue: o/r#361')
   })
 
   it('bot の設定画面の URL は未取得に数えず、ほかの外部 URL は数える', () => {
