@@ -230,6 +230,11 @@ describe('review-pr skill の投稿まわりに旧モードが残っていない
     expect(scope).toContain('同じ head に review を重ねず')
     expect(scope).toContain('まだ回せなくても、「判定: must N件」（N は1以上）が並んでいて、その review より後に作者の動きがあれば見る')
     expect(scope).toContain('作者の動きに数えない')
+    // must 0件でも指摘が残る判定は、作者の返信だけで見直せるようにする
+    const pending = scope.indexOf('| 「判定: must 0件」などがあっても、未解決・未対応 N が1以上')
+    expect(pending).toBeGreaterThan(waiting)
+    expect(counted).toBeGreaterThan(pending)
+    expect(scope).toContain('行が無くても N を 0 と見なさない')
   })
 
   it('承認を使えない COMMENT は、自分の PR でなくても must 0 件を先に書く', () => {
@@ -330,7 +335,7 @@ describe('review-pr skill の取得の道具', () => {
   const ASSETS = resolve('.agents/skills/review-pr/assets')
 
   // 本物の GitHub に触れないように、PATH の先頭へ偽の gh を置いて流す
-  const run = (script: string, args: string[], prBody: string, failIssue = false, chain: Record<string, string> = {}, comments: unknown[] = []) => {
+  const run = (script: string, args: string[], prBody: string, failIssue = false, chain: Record<string, string> = {}, comments: unknown[] = [], failApi = '') => {
     const dir = mkdtempSync(join(tmpdir(), 'review-pr-'))
     const fake = `#!/usr/bin/env node
 const a = process.argv.slice(2)
@@ -340,7 +345,8 @@ if (a[0] === 'pr' && a[1] === 'view') out({ title: 't', body: ${JSON.stringify(p
 else if (a[0] === 'issue') {
   if (${failIssue}) process.exit(1)
   out({ number: Number(a[2]), title: 'title of ' + repo, body: ${JSON.stringify(chain)}[a[2]] ?? '', state: 'OPEN' })
-} else if (a[0] === 'api') out(a.includes('--jq') ? '' : a[1] === 'repos/o/r/issues/1/comments' ? ${JSON.stringify(comments)} : [])
+} else if (a[0] === 'api' && a[1] === ${JSON.stringify(failApi)}) process.exit(1)
+else if (a[0] === 'api') out(a.includes('--jq') ? '' : a[1] === 'repos/o/r/issues/1/comments' ? ${JSON.stringify(comments)} : [])
 `
     writeFileSync(join(dir, 'gh'), fake)
     chmodSync(join(dir, 'gh'), 0o755)
@@ -404,6 +410,25 @@ else if (a[0] === 'issue') {
     const result = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #5', false, { '5': 'Refs: #362 #361' })
     expect(result.stdout).toContain('親Issue: o/r#362')
     expect(result.stdout).toContain('親Issue: o/r#361')
+  })
+
+  it('分母の親 Issue は、別の repo の番号と URL を repo ごと拾う', () => {
+    const parents = 'Refs: #7 o/x#2 #3\nParent: o/y2#8\n親 #9\nhttps://github.com/o/z/issues/4\nRefs: o/x#5'
+    const result = run('coverage-denominator.sh', ['o/r', '1'], 'Refs #5', false, { '5': parents })
+    for (const ref of ['o/r#7', 'o/x#2', 'o/r#3', 'o/y2#8', 'o/r#9', 'o/z#4', 'o/x#5']) {
+      expect(result.stdout).toContain(`親Issue: ${ref} `)
+    }
+    expect(result.stdout).not.toContain('親Issue: o/r#5 ')
+  })
+
+  it('コメントだけが取れない linked issue は、本文を残して中の参照も追う', () => {
+    const chain = { '5': 'Refs #7\nhttps://example.com/spec' }
+    const result = run('spec-fetch-coverage.sh', ['o/r', '1'], 'Refs #5', false, chain, [], 'repos/o/r/issues/5/comments')
+    expect(result.stdout).toContain('| linked issue (body) | o/r#5 — title of o/r | ✅ fetched |')
+    expect(result.stdout).toContain('| linked issue (comments) | o/r#5 | ❌ 取得できず |')
+    expect(result.stdout).toContain('o/r#7 — title of o/r')
+    expect(result.stdout).toContain('https://example.com/spec')
+    expect(result.status).toBe(3)
   })
 
   it('bot の設定画面の URL は未取得に数えず、ほかの外部 URL は数える', () => {

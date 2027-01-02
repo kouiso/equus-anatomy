@@ -77,12 +77,14 @@ for PR in "$@"; do
       echo "  紐づくIssue: $irepo#$inum — $(printf '%s' "$ib" | jq -r .title)"
       echo "    本文 [ ] / コメント ${n}件 [ 0/${n} ]  ← 本文だけでは仕様やない。決定はコメントに載る"; bump
       emit_urls "  Issue#${inum}の外部リンク" "$(printf '%s' "$ib" | jq -r '.body // ""')"
-      # Issue 本文が参照する親 Issue（Refs: / #NNNN）も分母に入れる
-      printf '%s' "$ib" | jq -r '.body // ""' | grep -oE '(Refs?|Parent|親)[^0-9]{0,8}#[0-9]+(([[:space:]]*,[[:space:]]*|[[:space:]]+)#[0-9]+)*|https?://github\.com/[^/]+/[^/]+/issues/[0-9]+' \
-        | grep -oE '#[0-9]+|/issues/[0-9]+' | grep -oE '[0-9]+$' | sort -u | while read -r p; do
-            [ "$p" = "$inum" ] && continue
-            pn=$(count "repos/$irepo/issues/$p/comments") || fail
-            echo "    親Issue: $irepo#$p — 本文 [ ] / コメント ${pn}件 [ 0/${pn} ]"; bump
+      # Issue 本文が参照する親 Issue（Refs: / #NNNN / URL）も分母に入れる。別の repo の番号は repo ごと持つ
+      pnum='([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+'
+      purl='https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+'
+      printf '%s' "$ib" | jq -r '.body // ""' | grep -oE "(Refs?|Parent|親)[^0-9]{0,8}$pnum(([[:space:]]*,[[:space:]]*|[[:space:]]+)$pnum)*|$purl" \
+        | grep -oE "$purl|$pnum" | sed -E "s|https?://github\.com/([^/]+/[^/]+)/issues/|\1#|; s|^#|$irepo#|" | sort -u | while read -r p; do
+            [ "$p" = "$irepo#$inum" ] && continue
+            pn=$(count "repos/${p%%\#*}/issues/${p##*\#}/comments") || fail
+            echo "    親Issue: $p — 本文 [ ] / コメント ${pn}件 [ 0/${pn} ]"; bump
           done
     done
   echo

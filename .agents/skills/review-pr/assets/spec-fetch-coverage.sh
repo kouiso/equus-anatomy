@@ -77,7 +77,7 @@ mapfile -t BODYISSUES < <( { jq -r .body "$pr_json"; \
     jq -r '.[].body // ""' "$OUT/pr-inline.json" 2>/dev/null; \
     jq -r '.[].body // ""' "$OUT/pr-reviews.json" 2>/dev/null; } | issue_refs "$REPO" )
 
-declare -A SEEN FAILED
+declare -A SEEN FAILED COMMENT_FAILED
 SEEN["$REPO#$PR"]=1   # PR 自身への参照は linked issue に数えない
 ALLISSUES=()
 for i in "${ISSUES[@]}" "${BODYISSUES[@]}"; do
@@ -96,7 +96,7 @@ for depth in 1 2; do
     gh issue view "$inum" --repo "$irepo" --json number,title,body,state \
       > "$f.json" 2>/dev/null || { FAILED[$ref]=1; rm -f "$f.json"; continue; }
     gh api "repos/$irepo/issues/$inum/comments" --paginate \
-      > "$f-comments.json" 2>/dev/null || { FAILED[$ref]=1; rm -f "$f.json" "$f-comments.json"; continue; }
+      > "$f-comments.json" 2>/dev/null || { COMMENT_FAILED[$ref]=1; rm -f "$f-comments.json"; }  # 本文は残して参照を追う
     while read -r sub; do
       [ -z "$sub" ] && continue
       [ -n "${SEEN[$sub]:-}" ] && continue
@@ -121,8 +121,13 @@ for ref in "${ALLISSUES[@]}"; do
     continue
   fi
   t=$(jq -r .title "$f.json")
-  n=$(jq -s 'map(length) | add // 0' "$f-comments.json")
   add_row "linked issue (body)" "$ref — $t" "✅ fetched"
+  if [ -n "${COMMENT_FAILED[$ref]:-}" ]; then
+    add_row "linked issue (comments)" "$ref" "❌ 取得できず"
+    gaps=$((gaps+1))
+    continue
+  fi
+  n=$(jq -s 'map(length) | add // 0' "$f-comments.json")
   add_row "linked issue (comments)" "$ref — read $n/$n" "✅ fetched"
 done
 
